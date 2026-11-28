@@ -259,7 +259,7 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
       if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
       return `"${t.replace(/"/g, '""')}"`;
     };
-    const header = ['Matricule', 'Nom', ...sessions.map((s) => new Date(s.starts_at * 1000).toISOString().slice(0, 16).replace('T', ' ')), 'Total'];
+    const header = ['Matricule', 'Nom', ...sessions.map((s) => new Date(s.starts_at * 1000).toLocaleString('sv-SE', { timeZone: 'Africa/Algiers' }).slice(0, 16)), 'Total'];
     const lines = [header.map(cell).join(',')];
     for (const st of students) {
       const marks = sessions.map((s) => (att.has(`${s.id}-${st.id}`) ? 'P' : 'A'));

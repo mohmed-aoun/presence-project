@@ -68,7 +68,7 @@ presence-project/
 ├── shared.js               Shared helpers: API calls, role guard, French error messages
 ├── qr-render.js            renderQr(): draws the QR code as SVG (no canvas)
 ├── vendor/                 Bundled third-party code (qrcode-generator, MIT)
-├── render.yaml             Demo deployment on Render (free plan, data is wiped on restart)
+├── render.yaml             Demo deployment on Render (free plan, data is wiped on restart; loads fictional demo data)
 ├── Dockerfile, docker-compose.yml, Caddyfile   Production package (app + automatic HTTPS)
 ├── docs/                   DEPLOY.md (for the IT team) and ROADMAP.md (progress checklist)
 └── server/
