@@ -3,3 +3,4 @@ server/data/
 .env
 *.db
 backups/
+cookies.txt
