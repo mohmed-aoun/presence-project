@@ -8,7 +8,7 @@ Decisions: French only for the pilot (Arabic/English later); hosting by the admi
 - [x] Schema migrations, WAL mode, health endpoint
 - [x] `create-admin` and `backup` scripts, no auto-created accounts in production
 - [x] Dockerfile, docker-compose with automatic HTTPS (Caddy), `docs/DEPLOY.md`
-- [ ] Docker image build checked on a machine with Docker (not possible in the authoring sandbox)
+- [x] Docker image build + run is checked automatically by GitHub Actions on every push (`.github/workflows/ci.yml`)
 
 ## B. Security
 - [ ] Login rate limiting, security headers, cross-site request check

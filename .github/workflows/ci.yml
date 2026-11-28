@@ -1,0 +1,45 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: server
+      - run: npm test
+        working-directory: server
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compose file is valid
+        run: DOMAIN=presence.example.org JWT_SECRET=ci docker compose config -q
+
+      - name: Build the image
+        run: docker build -t presence .
+
+      - name: Start it and check it really works
+        run: |
+          docker run -d --name presence -p 3000:3000 -e JWT_SECRET=ci-secret -v presence-data:/data presence
+          for i in $(seq 1 30); do curl -fs localhost:3000/api/health && break; sleep 1; done
+          curl -fs localhost:3000/api/health
+          docker exec presence node src/create-admin.js ci-admin "CI Admin" ci-password-123
+          curl -fs -X POST localhost:3000/api/login -H 'content-type: application/json' \
+            -d '{"login_id":"ci-admin","password":"ci-password-123"}'
+          curl -fs -o /dev/null localhost:3000/index.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/server/src/app.js)" = 404
+          docker exec presence node src/backup.js /data/backups
+          docker exec presence ls /data/backups
+          sleep 15
+          docker inspect --format 'health: {{.State.Health.Status}}' presence
+
+      - name: Show logs if it failed
+        if: failure()
+        run: docker logs presence
