@@ -10,6 +10,9 @@ const now = () => Math.floor(Date.now() / 1000);
 export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
   if (!jwtSecret) throw new Error('JWT_SECRET is not set (see .env.example)');
   const app = express();
+  // How many reverse proxies (Caddy, nginx...) sit in front: needed to see the real visitor address.
+  const proxies = Number(process.env.TRUST_PROXY || 0);
+  if (proxies > 0) app.set('trust proxy', proxies);
   app.use(express.json());
   app.use(cookieParser());
 
@@ -44,6 +47,16 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
     return s;
   }
   const isOpen = (s) => s.status === 'open' && now() >= s.starts_at && now() <= s.ends_at;
+
+  // ---------- health (for uptime monitors and Docker) ----------
+  app.get('/api/health', (req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
 
   // ---------- login ----------
   app.post('/api/login', wrap((req, res) => {

@@ -68,7 +68,9 @@ presence-project/
 ├── shared.js               Shared helpers: API calls, role guard, French error messages
 ├── qr-render.js            renderQr(): draws the QR code as SVG (no canvas)
 ├── vendor/                 Bundled third-party code (qrcode-generator, MIT)
-├── render.yaml             One-click deployment blueprint for Render
+├── render.yaml             Demo deployment on Render (free plan, data is wiped on restart)
+├── Dockerfile, docker-compose.yml, Caddyfile   Production package (app + automatic HTTPS)
+├── docs/                   DEPLOY.md (for the IT team) and ROADMAP.md (progress checklist)
 └── server/
     ├── .env.example        Configuration template
     ├── README.md           Server-specific notes
@@ -117,7 +119,13 @@ The seed creates one class ("Anglais L2 - Groupe 1") with the ten students enrol
 | `DB_FILE` | `data/presence.db` | Path of the SQLite database file. |
 | `SEED_PASSWORD` | — | Optional. If set, `npm run seed` / `npm run start:demo` give every test account this password instead of the defaults. |
 
-### Testing on a phone (deploying online)
+### Production deployment
+For a real installation (by the university's IT team) see **[docs/DEPLOY.md](docs/DEPLOY.md)**: Docker or plain Node, HTTPS, first admin (`npm run create-admin`), daily backups (`npm run backup`) and updates. Progress toward the pilot is tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+### Demo from your own machine (phone camera over HTTPS)
+Run the server locally (`npm run seed && npm start`), then in a second terminal start a free HTTPS tunnel, for example `cloudflared tunnel --url http://localhost:3000` (or `ngrok http 3000`). It prints an `https://…` address that works on your phone while your computer stays on.
+
+### Testing on a phone (demo deployment on Render)
 
 Phone cameras only work on HTTPS, so the easiest way to test with a real phone is to deploy the app. The repo includes a blueprint for [Render](https://render.com) (free plan, HTTPS included):
 
@@ -126,7 +134,7 @@ Phone cameras only work on HTTPS, so the easiest way to test with a real phone i
 3. In the service's **Environment** tab, copy the value of `SEED_PASSWORD`. It is the password of all test accounts: `admin`, `prof1`, `prof2`, `ETU001` … `ETU010`.
 4. Open the address on your laptop (teacher) and on your phone (student).
 
-On the free plan the service sleeps after ~15 minutes without visits (the first load then takes about a minute) and the database is wiped on every restart or redeploy. The test accounts are re-created each time. This is fine for testing, but not for real data. For real use, add a persistent disk or move to a hosted database.
+This is a **demo**, not for real data. On the free plan the service sleeps after ~15 minutes without visits (the first load then takes about a minute) and the database is wiped on every restart or redeploy. The test accounts are re-created each time. This is fine for testing, but not for real data. For real use, add a persistent disk or move to a hosted database.
 
 Vercel is not a good fit: it runs short-lived serverless functions with no persistent disk, while this app is a long-running server with a SQLite file.
 

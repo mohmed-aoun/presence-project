@@ -1,0 +1,33 @@
+# The app plus Caddy, which gets and renews a free HTTPS certificate automatically.
+# Needs a domain name that points at this server (see docs/DEPLOY.md).
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "1"
+      QR_WINDOW_SECONDS: ${QR_WINDOW_SECONDS:-25}
+    volumes:
+      - presence-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  presence-data:
+  caddy-data:
+  caddy-config:
