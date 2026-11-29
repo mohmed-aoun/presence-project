@@ -25,7 +25,7 @@ Read this first when resuming work.
 4. Run a backup after entering the real lists.
 
 ## Next
-1. Logo: DONE on the professor, student and admin pages (`logo.png`, `logo-white.png`). `index.html` left as is for now (it will change at the move to the administration's server); its UniPrésence-era design still needs the new name. Samir's suggested login page uses "HADIR | حاضر" and `logo_language.jpg`; to use it, point it at `logo.png`. Update the server to show the logo.
+1. Logo: DONE on all pages (`logo.png`, `logo-white.png`), including the simplified login page (logo and login fields only).
 2. Open decision: should the student password be required at first check-in? It is optional now.
 3. After the demo: collect feedback, merge the branch, clean up Azure if no longer needed.
 4. Later: preview and existing-student picker when adding students; Arabic (RTL) and English; move to the administration's server (`docs/DEPLOY.md`); items in `docs/ROADMAP.md`.
