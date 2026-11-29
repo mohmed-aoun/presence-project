@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Présence</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #1e293b; }
+header { background: #123b70; color: white; padding: 18px 16px; text-align: center; }
+header h1 { margin: 0; font-size: 19px; }
+header p { margin: 6px 0 0; font-size: 14px; color: #dbeafe; min-height: 17px; }
+main { max-width: 440px; margin: 0 auto; padding: 18px 16px 40px; }
+.card { background: white; border-radius: 14px; padding: 22px; box-shadow: 0 3px 14px #0000000f; }
+[hidden] { display: none !important; }
+h2 { font-size: 20px; margin: 0 0 14px; }
+p { line-height: 1.5; margin: 0 0 14px; }
+.muted { color: #64748b; font-size: 14px; }
+input { width: 100%; padding: 15px; font-size: 17px; border: 2px solid #cbd5e1; border-radius: 10px; }
+input:focus { border-color: #2563eb; outline: none; }
+button { width: 100%; border: 0; border-radius: 10px; padding: 15px; font: bold 16px system-ui, Arial, sans-serif; cursor: pointer; margin-top: 12px; }
+button:disabled { opacity: .5; }
+.primary { background: #2563eb; color: white; }
+.plain { background: #e2e8f0; color: #1e293b; }
+#results button { background: #f8fafc; border: 1px solid #cbd5e1; color: #1e293b; text-align: left; display: flex; justify-content: space-between; gap: 10px; }
+.name { font-size: 22px; font-weight: bold; margin: 6px 0 14px; overflow-wrap: anywhere; }
+.error { color: #b91c1c; font-size: 14px; margin: 10px 0 0; min-height: 18px; }
+.big { font-size: 56px; text-align: center; line-height: 1; margin-bottom: 14px; }
+.center { text-align: center; }
+</style>
+</head>
+<body>
+<header>
+    <h1>🎓 Présence</h1>
+    <p id="className"></p>
+</header>
+<main>
+    <section class="card center" id="loading"><p>Vérification du QR Code…</p></section>
+
+    <section class="card center" id="problem" hidden>
+        <div class="big">⚠️</div>
+        <h2 id="problemTitle"></h2>
+        <p id="problemText" class="muted"></p>
+        <button class="primary" id="retryBtn" type="button" hidden>Réessayer</button>
+    </section>
+
+    <section class="card" id="known" hidden>
+        <p class="muted">Bonjour</p>
+        <div class="name" id="knownName"></div>
+        <button class="primary" id="knownYes" type="button">Je suis présent(e)</button>
+        <button class="plain" id="knownNo" type="button">Ce n'est pas moi</button>
+        <div class="error" id="knownError" role="alert"></div>
+    </section>
+
+    <section class="card" id="search" hidden>
+        <h2>Quel est votre nom ?</h2>
+        <input id="q" type="search" placeholder="Tapez quelques lettres de votre nom" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Votre nom">
+        <div id="results"></div>
+        <p class="muted" id="searchHint" style="margin-top:14px"></p>
+    </section>
+
+    <section class="card" id="confirm" hidden>
+        <p class="muted">Vous confirmez que vous êtes :</p>
+        <div class="name" id="confirmName"></div>
+        <form id="confirmForm">
+            <div id="passwordBox" hidden>
+                <p class="muted">Ce nom est protégé par un mot de passe. Oublié ? Demandez au professeur de le réinitialiser.</p>
+                <input id="password" type="password" placeholder="Mot de passe" autocomplete="current-password" aria-label="Mot de passe">
+            </div>
+            <button class="primary" id="confirmBtn" type="submit">Je suis présent(e)</button>
+        </form>
+        <button class="plain" id="backBtn" type="button">Retour</button>
+        <div class="error" id="confirmError" role="alert"></div>
+    </section>
+
+    <section class="card" id="done" hidden>
+        <div class="big">✅</div>
+        <h2 class="center" id="doneTitle"></h2>
+        <div class="name center" id="doneName"></div>
+        <form id="pwForm" hidden>
+            <p class="muted">Facultatif : choisissez un mot de passe pour que personne d'autre ne puisse utiliser votre nom. Ce téléphone vous reconnaîtra la prochaine fois.</p>
+            <input id="newPassword" type="password" placeholder="Mot de passe (4 caractères minimum)" autocomplete="new-password" aria-label="Nouveau mot de passe">
+            <button class="primary" id="pwBtn" type="submit">Protéger mon nom</button>
+            <button class="plain" id="pwSkip" type="button">Non merci</button>
+            <div class="error" id="pwError" role="alert"></div>
+        </form>
+        <p class="center muted" id="doneNote">Vous pouvez fermer cette page.</p>
+    </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SCREENS = ["loading", "problem", "known", "search", "confirm", "done"];
+const ERRORS = {
+    invalid_token: "Ce QR Code n'est pas valide.",
+    invalid_or_expired_token: "Ce QR Code a expiré.",
+    session_closed: "La séance est terminée.",
+    scan_again: "Le délai est dépassé.",
+    not_enrolled: "Ce nom n'est pas sur la liste de cette classe.",
+    wrong_password: "Mot de passe incorrect.",
+    password_required: "Entrez votre mot de passe.",
+    too_many_attempts: "Trop d'essais. Attendez quelques minutes ou demandez au professeur.",
+    weak_password: "Choisissez au moins 4 caractères.",
+    forbidden: "Impossible de définir un mot de passe pour ce nom.",
+    network: "Pas de connexion au serveur. Vérifiez votre réseau.",
+};
+let pass = null;
+let chosen = null;      // { id, full_name, protected }
+
+const show = (id) => SCREENS.forEach((s) => { $(s).hidden = s !== id; });
+const store = {
+    get() { try { return JSON.parse(sessionStorage.getItem("checkin") || "null"); } catch { return null; } },
+    set(v) { try { sessionStorage.setItem("checkin", JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+async function call(step, body) {
+    let res, data = null;
+    try {
+        res = await fetch("/api/checkin/" + step, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pass, ...body }),
+        });
+        data = await res.json();
+    } catch {
+        if (!res) throw Object.assign(new Error(ERRORS.network), { code: "network" });
+    }
+    if (!res.ok || data === null) {
+        const code = data && data.error;
+        throw Object.assign(new Error(ERRORS[code] || "Une erreur est survenue. Réessayez."), { code });
+    }
+    return data;
+}
+
+function problem(title, text, retry) {
+    $("problemTitle").textContent = title;
+    $("problemText").textContent = text;
+    $("retryBtn").hidden = !retry;
+    show("problem");
+}
+
+// Errors that end this visit: the student has to scan again.
+function fatal(err) {
+    if (!["scan_again", "session_closed", "invalid_token", "invalid_or_expired_token"].includes(err.code)) return false;
+    problem(err.message, err.code === "session_closed"
+        ? "Si vous êtes présent(e), prévenez le professeur."
+        : "Scannez de nouveau le QR Code affiché à l'écran avec l'appareil photo.");
+    return true;
+}
+
+function openSearch() {
+    chosen = null;
+    $("q").value = "";
+    $("results").textContent = "";
+    $("searchHint").textContent = "L'ordre nom / prénom n'a pas d'importance.";
+    show("search");
+    $("q").focus();
+}
+
+let timer = null;
+let latest = 0;
+$("q").addEventListener("input", () => {
+    clearTimeout(timer);
+    const mine = ++latest;
+    const q = $("q").value.trim();
+    if (q.length < 2) { $("results").textContent = ""; $("searchHint").textContent = "Tapez au moins 2 lettres."; return; }
+    timer = setTimeout(async () => {
+        try {
+            const list = await call("search", { q });
+            if (mine !== latest) return;               // an older answer arriving late
+            $("results").textContent = "";
+            for (const p of list) {
+                const b = document.createElement("button");
+                b.type = "button";
+                const name = document.createElement("span");
+                name.textContent = p.full_name;
+                const lock = document.createElement("span");
+                lock.textContent = p.protected ? "🔒" : "";
+                b.append(name, lock);
+                b.onclick = () => choose(p);
+                $("results").append(b);
+            }
+            $("searchHint").textContent = list.length ? "Touchez votre nom."
+                : "Aucun nom trouvé. Vérifiez l'orthographe, ou demandez au professeur de vous ajouter.";
+        } catch (err) {
+            if (mine === latest && !fatal(err)) $("searchHint").textContent = err.message;
+        }
+    }, 250);
+});
+
+function choose(p) {
+    chosen = p;
+    $("confirmName").textContent = p.full_name;
+    $("password").value = "";
+    $("confirmError").textContent = "";
+    $("passwordBox").hidden = !p.protected;
+    show("confirm");
+    if (p.protected) $("password").focus();
+}
+
+async function confirm(student, password, button, errorBox) {
+    button.disabled = true;
+    errorBox.textContent = "";
+    try {
+        const r = await call("confirm", { student_id: student.id, password });
+        chosen = student;
+        $("doneTitle").textContent = r.status === "recorded" ? "Présence enregistrée" : "Présence déjà enregistrée";
+        $("doneName").textContent = r.full_name;
+        $("pwForm").hidden = !r.can_set_password;
+        $("doneNote").hidden = r.can_set_password;
+        $("doneNote").textContent = "Vous pouvez fermer cette page.";
+        show("done");
+    } catch (err) {
+        if (fatal(err)) return;
+        if (err.code === "password_required" && button === $("knownYes")) { choose({ ...student, protected: true }); return; }
+        errorBox.textContent = err.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+$("confirmForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    confirm(chosen, $("password").value, $("confirmBtn"), $("confirmError"));
+});
+$("knownYes").addEventListener("click", () => confirm(chosen, "", $("knownYes"), $("knownError")));
+$("knownNo").addEventListener("click", openSearch);
+$("backBtn").addEventListener("click", openSearch);
+
+$("pwSkip").addEventListener("click", () => { $("pwForm").hidden = true; $("doneNote").hidden = false; });
+$("pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("pwBtn").disabled = true;
+    $("pwError").textContent = "";
+    try {
+        await call("password", { student_id: chosen.id, password: $("newPassword").value });
+        $("pwForm").hidden = true;
+        $("doneNote").hidden = false;
+        $("doneNote").textContent = "Mot de passe enregistré 🔒 Ce téléphone vous reconnaîtra la prochaine fois.";
+    } catch (err) {
+        if (!fatal(err)) $("pwError").textContent = err.message;
+    } finally {
+        $("pwBtn").disabled = false;
+    }
+});
+
+async function start() {
+    show("loading");
+    const token = new URLSearchParams(location.hash.slice(1)).get("t");
+    if (!token) { problem("Scannez le QR Code", "Ouvrez l'appareil photo et visez le code affiché à l'écran."); return; }
+    try {
+        let info;
+        const saved = store.get();
+        try {
+            pass = null;
+            info = await call("start", { token });
+        } catch (err) {
+            // Page reloaded after the code changed: the pass we already got is still good.
+            if (err.code !== "invalid_or_expired_token" || !saved || saved.token !== token) throw err;
+            info = saved.info;
+        }
+        pass = info.pass;
+        store.set({ token, info });
+        $("className").textContent = info.class_name;
+        if (info.me) {
+            chosen = info.me;
+            $("knownName").textContent = info.me.full_name;
+            $("knownError").textContent = "";
+            show("known");
+        } else {
+            openSearch();
+        }
+    } catch (err) {
+        if (!fatal(err)) problem("Un problème est survenu", err.message, true);
+    }
+}
+$("retryBtn").addEventListener("click", start);
+// Some phones reuse the open tab for a new scan: only the part after # changes.
+window.addEventListener("hashchange", () => location.reload());
+start();
+</script>
+</body>
+</html>
