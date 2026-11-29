@@ -322,6 +322,10 @@ a:hover {
 
         </form>
 
+        <p class="message" id="firstLogin" hidden>
+            Étudiant sans matricule ? <a href="premiere.html"><b>Première connexion</b></a>
+        </p>
+
         <div class="signup">
             Les comptes sont créés par l'administration de la faculté.
         </div>
@@ -336,6 +340,12 @@ a:hover {
 
 <script src="shared.js"></script>
 <script>
+// "Première connexion" is shown only when it is switched on, on the server.
+fetch("/api/signup")
+    .then((r) => r.json())
+    .then((r) => { document.getElementById("firstLogin").hidden = !r.enabled; })
+    .catch(() => {});
+
 const form = document.getElementById("loginForm");
 const password = document.getElementById("password");
 const showPassword = document.getElementById("showPassword");

@@ -26,6 +26,9 @@
     name_exists: 'Ce nom est déjà sur la liste de la classe.',
     user_not_found: 'Compte introuvable.',
     cannot_delete_self: 'Vous ne pouvez pas supprimer votre propre compte.',
+    wrong_password: 'Mot de passe incorrect.',
+    password_required: 'Entrez votre mot de passe.',
+    weak_password: 'Choisissez au moins 4 caractères.',
     server_error: 'Erreur du serveur. Réessayez plus tard.',
     network: 'Impossible de joindre le serveur.',
   };

@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { readTokenSessionId, verifyToken } from './qr.js';
 import { searchNames } from './names.js';
+import { setStudentPassword } from './students.js';
 
 const PASS_SECONDS = 5 * 60;
 const YEAR = 365 * 24 * 3600;
@@ -19,21 +20,21 @@ export const MIN_PASSWORD = 4;
 // The QR contains a link ".../c.html#t=TOKEN". Accept the whole link or the bare token.
 export const tokenFrom = (v) => String(v ?? '').split('#t=').pop();
 
-export function addCheckinRoutes(app, { db, jwtSecret, throttle, wrap, now, isOpen }) {
-  const cookie = (res, name, value) => res.cookie(name, value, {
-    httpOnly: true, sameSite: 'lax', secure: process.env.COOKIE_SECURE === 'true', maxAge: YEAR * 1000,
-  });
+export const cookie = (res, name, value) => res.cookie(name, value, {
+  httpOnly: true, sameSite: 'lax', secure: process.env.COOKIE_SECURE === 'true', maxAge: YEAR * 1000,
+});
 
-  // A random label for this phone's browser. Used to flag one phone checking in several students.
-  function deviceId(req, res) {
-    let id = req.cookies.device;
-    if (!/^[a-f0-9]{32}$/.test(id || '')) {
-      id = crypto.randomBytes(16).toString('hex');
-      cookie(res, 'device', id);
-    }
-    return id;
+// A random label for this phone's browser. Used to flag one phone checking in several students.
+export function deviceId(req, res) {
+  let id = req.cookies.device;
+  if (!/^[a-f0-9]{32}$/.test(id || '')) {
+    id = crypto.randomBytes(16).toString('hex');
+    cookie(res, 'device', id);
   }
+  return id;
+}
 
+export function addCheckinRoutes(app, { db, jwtSecret, throttle, wrap, now, isOpen }) {
   const student = (classId, studentId) => db.prepare(
     `SELECT u.id, u.full_name, u.checkin_hash, u.checkin_version FROM enrollments e
      JOIN users u ON u.id = e.student_id WHERE e.class_id = ? AND u.id = ? AND u.role = 'student'`
@@ -135,7 +136,7 @@ export function addCheckinRoutes(app, { db, jwtSecret, throttle, wrap, now, isOp
     if (password.length < MIN_PASSWORD || password.length > 72) {
       return res.status(400).json({ error: 'weak_password' });
     }
-    db.prepare('UPDATE users SET checkin_hash = ? WHERE id = ?').run(bcrypt.hashSync(password, 8), u.id);
+    setStudentPassword(db, u.id, bcrypt.hashSync(password, 8));
     remember(res, u.id, u.checkin_version);
     res.json({ ok: true });
   }));

@@ -56,6 +56,14 @@ git pull
 sudo docker compose up -d --build
 ```
 
+## Student portal "Première connexion" (optional)
+Lets a student on a class list pick their name on the login page, receive a matricule (`hd.nom.prenom`) and open the student space. While on, **anyone with the web address can search student names**, so switch it off after the tests.
+```bash
+cd ~/presence-project
+sed -i '/^STUDENT_SIGNUP=/d' .env && echo 'STUDENT_SIGNUP=true' >> .env    # use false to switch off
+sudo docker compose up -d
+```
+
 ## In the room (professor)
 1. Log in, choose the class and duration, **Démarrer la séance**, then **plein écran**.
 2. Students open their normal camera, point at the code, tap the link, pick their name, confirm.

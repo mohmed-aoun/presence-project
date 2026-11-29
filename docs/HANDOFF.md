@@ -13,9 +13,10 @@ Read this first when resuming work.
 - Admin page redesign: Classes (with a page per class), Professeurs, Étudiants, Administrateurs; add students by name; edit, delete (also several at once), new passwords.
 - Login and password throttling; only web files are served by the server.
 - Azure VM set up, site confirmed reachable from outside.
+- Student portal "Première connexion" (`premiere.html`): pick a name, get a matricule `hd.nom.prenom`, optional password. Off by default; switch in `docs/DEMO.md`. Switch it off after tests.
 
 ## Checked
-31 server tests pass; GitHub CI passed for commit 88c1613 (includes the logo); browser run of admin, professor and student flow with no errors; 300 simultaneous check-ins in about 9 s on the development machine (not on the VM).
+33 server tests pass; browser run of admin, professor and student flow with no errors; 300 simultaneous check-ins in about 9 s on the development machine (not on the VM).
 
 ## To do before the demo
 1. Update the server so it has the new admin page (commands in `docs/DEMO.md`), unless already done.

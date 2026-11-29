@@ -36,7 +36,7 @@ const NAMES = ['Benali Amine', 'Benali Amina', 'Mansouri Sara', 'El Hadj Yacine'
 before(async () => {
   db = openDb(':memory:');
   const app = express();
-  app.use(createApp(db, { jwtSecret: 'test-secret' }));
+  app.use(createApp(db, { jwtSecret: 'test-secret', studentSignup: true }));
   app.use(siteRouter(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')));
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://localhost:${server.address().port}`;
@@ -192,6 +192,48 @@ test('repeated wrong logins are throttled', async () => {
   const c = client();
   for (let i = 0; i < 8; i++) assert.equal((await c('POST', '/api/login', { login_id: 'prof2', password: 'no' })).status, 401);
   assert.equal((await c('POST', '/api/login', { login_id: 'prof2', password: 'password' })).status, 429);
+});
+
+test('first login: pick a name, get a matricule, one password everywhere', async () => {
+  await admin('POST', `/api/admin/classes/${classId}/names`, { names: ['Portail Nadia', 'Portail Omar'] });
+  const phone = client();
+  assert.deepEqual((await phone('POST', '/api/signup/search', { q: 'po' })).body, []);
+  const nadia = (await phone('POST', '/api/signup/search', { q: 'nadia' })).body[0];
+  const r = await phone('POST', '/api/signup/claim', { student_id: nadia.id, password: 'nadia1' });
+  assert.equal(r.body.matricule, 'hd.portail.nadia');
+  assert.equal((await phone('GET', '/api/student/history')).status, 200);
+  assert.equal((await client()('POST', '/api/login', { login_id: 'HD.Portail.Nadia', password: 'nadia1' })).status, 200);
+  assert.equal((await client()('POST', '/api/signup/claim', { student_id: nadia.id })).body.error, 'password_required');
+  // The same password protects the name at check-in.
+  const s = await scan();
+  assert.equal((await s.call('confirm', { student_id: nadia.id, password: 'nadia1' })).status, 200);
+  // Pasting the name into another class reuses the account.
+  const other = (await admin('POST', '/api/admin/classes', { name: 'Autre' })).body.id;
+  await admin('POST', `/api/admin/classes/${other}/names`, { names: ['nadia portail'] });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE full_name LIKE '%adia%'").get().n, 1);
+  // Reset removes the portal password too.
+  await admin('POST', `/api/admin/users/${nadia.id}/reset-access`);
+  assert.equal((await client()('POST', '/api/login', { login_id: 'hd.portail.nadia', password: 'nadia1' })).status, 401);
+  // Claimed without a password, then protected at check-in: that password works on the portal.
+  const omar = (await phone('POST', '/api/signup/search', { q: 'omar' })).body[0];
+  const claimed = await client()('POST', '/api/signup/claim', { student_id: omar.id });
+  assert.equal(claimed.body.has_password, false);
+  const s2 = await scan();
+  await s2.call('confirm', { student_id: omar.id });
+  assert.equal((await s2.call('password', { student_id: omar.id, password: 'omar12' })).status, 200);
+  assert.equal((await client()('POST', '/api/login', { login_id: claimed.body.matricule, password: 'omar12' })).status, 200);
+  // Teacher accounts can never be claimed.
+  const prof = db.prepare("SELECT id FROM users WHERE login_id = 'prof'").get();
+  assert.equal((await client()('POST', '/api/signup/claim', { student_id: prof.id })).status, 404);
+});
+
+test('first login is off unless switched on', async () => {
+  const off = express().use(createApp(db, { jwtSecret: 'x', studentSignup: false }));
+  const srv = off.listen(0);
+  const url = `http://localhost:${srv.address().port}/api/signup`;
+  assert.deepEqual(await (await fetch(url)).json(), { enabled: false });
+  assert.equal((await fetch(`${url}/claim`, { method: 'POST' })).status, 404);
+  srv.close();
 });
 
 test('admin edits, resets and deletes accounts and classes', async () => {

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HADIR | حاضر - Première connexion</title>
+<link rel="icon" href="logo.png">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, Arial, sans-serif; background: #f1f5f9; color: #1e293b; }
+header { background: #123b70; color: white; padding: 18px 16px; text-align: center; }
+header h1 { margin: 0; }
+header img { height: 84px; display: block; margin: 0 auto; }
+header p { margin: 6px 0 0; font-size: 14px; color: #dbeafe; min-height: 17px; }
+main { max-width: 440px; margin: 0 auto; padding: 18px 16px 40px; }
+.card { background: white; border-radius: 14px; padding: 22px; box-shadow: 0 3px 14px #0000000f; }
+[hidden] { display: none !important; }
+h2 { font-size: 20px; margin: 0 0 14px; }
+p { line-height: 1.5; margin: 0 0 14px; }
+.muted { color: #64748b; font-size: 14px; }
+input { width: 100%; padding: 15px; font-size: 17px; border: 2px solid #cbd5e1; border-radius: 10px; }
+input:focus { border-color: #2563eb; outline: none; }
+button { width: 100%; border: 0; border-radius: 10px; padding: 15px; font: bold 16px system-ui, Arial, sans-serif; cursor: pointer; margin-top: 12px; }
+button:disabled { opacity: .5; }
+.primary { background: #2563eb; color: white; }
+.plain { background: #e2e8f0; color: #1e293b; }
+#results button { background: #f8fafc; border: 1px solid #cbd5e1; color: #1e293b; text-align: left; display: flex; justify-content: space-between; gap: 10px; }
+.name { font-size: 22px; font-weight: bold; margin: 6px 0 14px; overflow-wrap: anywhere; }
+.error { color: #b91c1c; font-size: 14px; margin: 10px 0 0; min-height: 18px; }
+.big { font-size: 56px; text-align: center; line-height: 1; margin-bottom: 14px; }
+.center { text-align: center; }
+</style>
+</head>
+<body>
+<header>
+    <h1><img src="logo-white.png" alt="حاضر HADIR"></h1>
+    <p>Première connexion étudiant</p>
+</header>
+<main>
+    <section class="card" id="search">
+        <h2>Quel est votre nom ?</h2>
+        <input id="q" type="search" placeholder="Au moins 3 lettres de votre nom" autocomplete="off" spellcheck="false" aria-label="Votre nom">
+        <div id="results"></div>
+        <p class="muted" id="hint" style="margin-top:14px">L'ordre nom / prénom n'a pas d'importance.</p>
+        <p class="muted"><a href="index.html">J'ai déjà un matricule et un mot de passe</a></p>
+    </section>
+
+    <section class="card" id="confirm" hidden>
+        <p class="muted">Vous confirmez que vous êtes :</p>
+        <div class="name" id="name"></div>
+        <form id="form">
+            <p class="muted" id="passwordText"></p>
+            <input id="password" type="password" aria-label="Mot de passe">
+            <button class="primary" id="go" type="submit">Continuer</button>
+        </form>
+        <button class="plain" id="back" type="button">Retour</button>
+        <div class="error" id="error" role="alert"></div>
+    </section>
+
+    <section class="card center" id="done" hidden>
+        <div class="big">✅</div>
+        <p class="muted">Votre matricule (notez-le) :</p>
+        <div class="name" id="matricule"></div>
+        <p class="muted" id="doneText"></p>
+        <button class="primary" id="enter" type="button">Accéder à mon espace</button>
+    </section>
+</main>
+
+<script src="shared.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const show = (id) => ["search", "confirm", "done"].forEach((s) => { $(s).hidden = s !== id; });
+let chosen = null;
+let timer = null;
+let latest = 0;
+
+$("q").addEventListener("input", () => {
+    clearTimeout(timer);
+    const mine = ++latest;
+    const q = $("q").value.trim();
+    if (q.length < 3) { $("results").textContent = ""; $("hint").textContent = "Tapez au moins 3 lettres."; return; }
+    timer = setTimeout(async () => {
+        try {
+            const list = await App.api("POST", "/api/signup/search", { q });
+            if (mine !== latest) return;
+            $("results").textContent = "";
+            for (const p of list) {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.textContent = p.full_name + (p.protected ? " 🔒" : "");
+                b.onclick = () => choose(p);
+                $("results").append(b);
+            }
+            $("hint").textContent = list.length ? "Touchez votre nom." : "Aucun nom trouvé. Contactez l'administration.";
+        } catch (err) {
+            if (mine === latest) $("hint").textContent = err.message;
+        }
+    }, 250);
+});
+
+function choose(p) {
+    chosen = p;
+    $("name").textContent = p.full_name;
+    $("password").value = "";
+    $("error").textContent = "";
+    $("password").required = p.protected;
+    $("password").autocomplete = p.protected ? "current-password" : "new-password";
+    $("password").placeholder = p.protected ? "Votre mot de passe" : "Facultatif, 4 caractères minimum";
+    $("passwordText").textContent = p.protected
+        ? "Ce nom est protégé : entrez votre mot de passe. Oublié ? Demandez au professeur de le réinitialiser."
+        : "Mot de passe facultatif : il protège votre nom et permet de vous connecter avec votre matricule.";
+    show("confirm");
+}
+
+$("back").addEventListener("click", () => show("search"));
+$("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("go").disabled = true;
+    $("error").textContent = "";
+    try {
+        const r = await App.api("POST", "/api/signup/claim", { student_id: chosen.id, password: $("password").value });
+        $("matricule").textContent = r.matricule;
+        $("doneText").textContent = r.has_password
+            ? "La prochaine fois, connectez-vous avec ce matricule et votre mot de passe."
+            : "Sans mot de passe, revenez par « Première connexion » la prochaine fois.";
+        show("done");
+    } catch (err) {
+        $("error").textContent = err.message;
+    } finally {
+        $("go").disabled = false;
+    }
+});
+$("enter").addEventListener("click", () => { location.href = "espace_etudiant.html"; });
+
+(async function init() {
+    try {
+        const r = await App.api("GET", "/api/signup");
+        if (!r.enabled) location.replace("index.html");
+    } catch (err) { $("hint").textContent = err.message; }
+})();
+</script>
+</body>
+</html>
