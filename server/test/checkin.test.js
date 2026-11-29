@@ -1,0 +1,205 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import bcrypt from 'bcryptjs';
+import { openDb } from '../src/db.js';
+import { createApp } from '../src/app.js';
+import { siteRouter } from '../src/site.js';
+import { searchNames, nameKey } from '../src/names.js';
+import { makeToken } from '../src/qr.js';
+
+let db, server, base, classId, sessionId, teacher, admin;
+
+// A tiny "browser" that keeps all its cookies.
+function client() {
+  const jar = new Map();
+  return async (method, url, body) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: { 'Content-Type': 'application/json', cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    for (const c of res.headers.getSetCookie()) {
+      const [k, ...v] = c.split(';')[0].split('=');
+      jar.set(k, v.join('='));
+    }
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, body: json ?? text };
+  };
+}
+const NAMES = ['Benali Amine', 'Benali Amina', 'Mansouri Sara', 'El Hadj Yacine', 'Bénaïssa Rédha', 'بن علي أحمد'];
+
+before(async () => {
+  db = openDb(':memory:');
+  const app = express();
+  app.use(createApp(db, { jwtSecret: 'test-secret' }));
+  app.use(siteRouter(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')));
+  await new Promise((r) => { server = app.listen(0, r); });
+  base = `http://localhost:${server.address().port}`;
+  for (const [role, login] of [['admin', 'admin'], ['teacher', 'prof'], ['teacher', 'prof2']]) {
+    db.prepare('INSERT INTO users (role, full_name, login_id, password_hash) VALUES (?,?,?,?)')
+      .run(role, login, login, bcrypt.hashSync('password', 4));
+  }
+  admin = client(); teacher = client();
+  await admin('POST', '/api/login', { login_id: 'admin', password: 'password' });
+  await teacher('POST', '/api/login', { login_id: 'prof', password: 'password' });
+  const prof = db.prepare("SELECT id FROM users WHERE login_id = 'prof'").get().id;
+  classId = (await admin('POST', '/api/admin/classes', { name: 'Amphi', teacher_id: prof })).body.id;
+  await admin('POST', `/api/admin/classes/${classId}/names`, { names: NAMES });
+  sessionId = (await teacher('POST', '/api/teacher/sessions', { class_id: classId })).body.id;
+});
+after(() => server.close());
+
+const qr = async () => (await teacher('GET', `/api/teacher/sessions/${sessionId}/qr`)).body.token;
+const scan = async (phone = client()) => {
+  const r = await phone('POST', '/api/checkin/start', { token: await qr() });
+  assert.equal(r.status, 200);
+  const call = (step, body = {}) => phone('POST', `/api/checkin/${step}`, { pass: r.body.pass, ...body });
+  return { phone, call, start: r.body };
+};
+const find = async (call, q) => (await call('search', { q })).body[0];
+const list = async () => (await teacher('GET', `/api/teacher/sessions/${sessionId}/attendance`)).body;
+
+test('name search ignores order, accents, capitals, small typos and Arabic spelling variants', () => {
+  const people = NAMES.map((full_name, id) => ({ id, full_name }));
+  const names = (q) => searchNames(q, people).map((p) => p.full_name);
+  assert.deepEqual(names('amine BENALI'), ['Benali Amine']);
+  assert.ok(names('Benali Am').includes('Benali Amine'));
+  assert.ok(names('benalli amine').includes('Benali Amine'));
+  assert.deepEqual(names('mansuori'), ['Mansouri Sara']);
+  assert.deepEqual(names('elhadj'), ['El Hadj Yacine']);
+  assert.deepEqual(names('redha benaissa'), ['Bénaïssa Rédha']);
+  assert.deepEqual(names('احمد'), ['بن علي أحمد']);
+  assert.deepEqual(names('a'), []);
+  assert.deepEqual(names('zzzz'), []);
+  assert.equal(nameKey('AMINE  bénali'), nameKey('Benali Amine'));
+});
+
+test('pasting names skips duplicates and reuses the same person across classes', async () => {
+  const again = await admin('POST', `/api/admin/classes/${classId}/names`, { names: ['amine benali', 'Haddad Lina', 'Lina Haddad', ''] });
+  assert.deepEqual([again.body.added, again.body.skipped.length], [1, 2]);
+  const other = (await admin('POST', '/api/admin/classes', { name: 'TD' })).body.id;
+  await admin('POST', `/api/admin/classes/${other}/names`, { names: ['Sara Mansouri'] });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE full_name LIKE '%Mansouri%'").get().n, 1);
+});
+
+test('nothing is searchable or recordable without a valid scan', async () => {
+  const phone = client();
+  assert.equal((await phone('POST', '/api/checkin/search', { q: 'benali' })).status, 401);
+  assert.equal((await phone('POST', '/api/checkin/confirm', { pass: 'junk', student_id: 1 })).status, 401);
+  const s = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
+  const old = makeToken(s, Math.floor(Date.now() / 1000) - 600);
+  assert.equal((await phone('POST', '/api/checkin/start', { token: old })).body.error, 'invalid_or_expired_token');
+});
+
+test('a pass cannot be used from another phone', async () => {
+  const a = await scan();
+  const b = await scan();
+  const r = await b.phone('POST', '/api/checkin/search', { pass: a.start.pass, q: 'benali' });
+  assert.equal(r.status, 401);
+});
+
+test('the whole link works as a token; check in, no duplicate', async () => {
+  const phone = client();
+  const r = await phone('POST', '/api/checkin/start', { token: `https://x.test/c.html#t=${await qr()}` });
+  assert.equal(r.status, 200);
+  const call = (step, body) => phone('POST', `/api/checkin/${step}`, { pass: r.body.pass, ...body });
+  const who = await find(call, 'sara');
+  assert.equal((await call('confirm', { student_id: who.id })).body.status, 'recorded');
+  assert.equal((await call('confirm', { student_id: who.id })).body.status, 'already_recorded');
+  const row = (await list()).students.find((s) => s.student_id === who.id);
+  assert.deepEqual([row.present, row.same_phone, row.login_id], [true, 0, '']);
+});
+
+test('password: phone is remembered, others are blocked, teacher can reset', async () => {
+  const mine = await scan();
+  const who = await find(mine.call, 'benali amine');
+  assert.equal((await mine.call('confirm', { student_id: who.id })).body.can_set_password, true);
+
+  const thief = await scan();
+  assert.equal((await thief.call('confirm', { student_id: who.id })).body.can_set_password, false);
+  assert.equal((await thief.call('password', { student_id: who.id, password: 'hack' })).status, 403);
+
+  assert.equal((await mine.call('password', { student_id: who.id, password: '12' })).body.error, 'weak_password');
+  assert.equal((await mine.call('password', { student_id: who.id, password: 'secret1' })).status, 200);
+
+  const nextTime = await scan(mine.phone);
+  assert.equal(nextTime.start.me.id, who.id);
+
+  assert.equal((await find(thief.call, 'benali amine')).protected, true);
+  assert.equal((await thief.call('confirm', { student_id: who.id })).body.error, 'password_required');
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await thief.call('confirm', { student_id: who.id, password: 'no' + i })).body.error, 'wrong_password');
+  }
+  assert.equal((await thief.call('confirm', { student_id: who.id, password: 'secret1' })).status, 429);
+
+  const newPhone = await scan();
+  assert.equal((await newPhone.call('confirm', { student_id: who.id, password: 'secret1' })).status, 200);
+  assert.equal((await scan(newPhone.phone)).start.me.id, who.id);
+
+  await teacher('POST', `/api/teacher/sessions/${sessionId}/reset-access`, { student_id: who.id });
+  assert.equal((await scan(mine.phone)).start.me, null);
+  assert.equal((await thief.call('confirm', { student_id: who.id })).status, 200);
+});
+
+test('one phone checking in several students is flagged, and the teacher can remove a mark', async () => {
+  const p = await scan();
+  const a = await find(p.call, 'amina');
+  const b = await find(p.call, 'redha');
+  await p.call('confirm', { student_id: a.id });
+  await p.call('confirm', { student_id: b.id });
+  let l = await list();
+  assert.equal(l.flagged, 2);
+  assert.equal(l.students.find((s) => s.student_id === b.id).same_phone, 2);
+  await teacher('POST', `/api/teacher/sessions/${sessionId}/unmark`, { student_id: b.id });
+  l = await list();
+  assert.equal(l.flagged, 0);
+});
+
+test('teacher adds a missing student; duplicates and other teachers are refused', async () => {
+  const url = `/api/teacher/sessions/${sessionId}/students`;
+  assert.equal((await teacher('POST', url, { full_name: 'Nouveau Karim' })).status, 201);
+  assert.equal((await teacher('POST', url, { full_name: 'karim nouveau' })).body.error, 'name_exists');
+  const other = client();
+  await other('POST', '/api/login', { login_id: 'prof2', password: 'password' });
+  for (const action of ['students', 'unmark', 'reset-access']) {
+    assert.equal((await other('POST', `/api/teacher/sessions/${sessionId}/${action}`, { full_name: 'X Y', student_id: 4 })).status, 404);
+  }
+});
+
+test('name-only students cannot log in with a password; a pass is not a login', async () => {
+  const id = db.prepare("SELECT login_id FROM users WHERE login_id LIKE 'N-%'").get().login_id;
+  assert.equal((await client()('POST', '/api/login', { login_id: id, password: '!' })).status, 401);
+  const p = await scan();
+  const r = await fetch(`${base}/api/me`, { headers: { cookie: `token=${p.start.pass}` } });
+  assert.equal(r.status, 401);
+});
+
+test('a closed session refuses a pass that was valid before', async () => {
+  const s = (await teacher('POST', '/api/teacher/sessions', { class_id: classId })).body.id;
+  const token = (await teacher('GET', `/api/teacher/sessions/${s}/qr`)).body.token;
+  const phone = client();
+  const { body } = await phone('POST', '/api/checkin/start', { token });
+  await teacher('POST', `/api/teacher/sessions/${s}/close`);
+  assert.equal((await phone('POST', '/api/checkin/search', { pass: body.pass, q: 'sara' })).body.error, 'session_closed');
+});
+
+test('repeated wrong logins are throttled', async () => {
+  const c = client();
+  for (let i = 0; i < 8; i++) assert.equal((await c('POST', '/api/login', { login_id: 'prof2', password: 'no' })).status, 401);
+  assert.equal((await c('POST', '/api/login', { login_id: 'prof2', password: 'password' })).status, 429);
+});
+
+test('only web pages are served, never server files, however the address is written', async () => {
+  const c = client();
+  assert.equal((await c('GET', '/index.html')).status, 200);
+  assert.equal((await c('GET', '/vendor/qrcode-generator.js')).status, 200);
+  for (const url of ['/server/src/app.js', '/%73erver/src/app.js', '/SERVER/src/app.js', '/vendor/..%2fserver/src/app.js',
+    '/server/data/presence.db', '/.env', '/Dockerfile']) {
+    assert.notEqual((await c('GET', url)).status, 200, url);
+  }
+});

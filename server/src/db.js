@@ -54,6 +54,13 @@ const MIGRATIONS = [
       UNIQUE (session_id, student_id)
     );
   `),
+  // 2: check-in by name. checkin_hash is the student's optional password (NULL = none);
+  //    raising checkin_version makes phones forget the student. device_id labels the phone used.
+  (db) => db.exec(`
+    ALTER TABLE users ADD COLUMN checkin_hash TEXT;
+    ALTER TABLE users ADD COLUMN checkin_version INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE attendance ADD COLUMN device_id TEXT;
+  `),
   // Add the next change here, e.g.:
   // (db) => db.exec(`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'cours'`),
 ];

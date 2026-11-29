@@ -3,6 +3,10 @@ import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
+import { addCheckinRoutes, tokenFrom } from './checkin.js';
+import { createThrottle } from './throttle.js';
+import { nameKey } from './names.js';
+import { cleanName, publicLoginId, inClassByName, enrollByName } from './students.js';
 import { makeToken, readTokenSessionId, verifyToken, WINDOW_SECONDS } from './qr.js';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -15,6 +19,8 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
   if (proxies > 0) app.set('trust proxy', proxies);
   app.use(express.json());
   app.use(cookieParser());
+
+  const throttle = createThrottle();
 
   // ---------- helpers ----------
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -61,11 +67,21 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
   // ---------- login ----------
   app.post('/api/login', wrap((req, res) => {
     const { login_id, password } = req.body || {};
+    // Wrong tries are counted per address AND login, with a wider limit per address
+    // (a whole amphi can share one address).
+    const who = `login:${req.ip}:${String(login_id || '').slice(0, 80)}`;
+    const where = `login-ip:${req.ip}`;
+    if (throttle.blocked(who, 8) || throttle.blocked(where, 100)) {
+      return res.status(429).json({ error: 'too_many_attempts' });
+    }
     const u = db.prepare('SELECT * FROM users WHERE login_id = ?').get(String(login_id || ''));
     // Same answer whether the ID or the password is wrong, so nobody can probe which IDs exist.
     if (!u || !bcrypt.compareSync(String(password || ''), u.password_hash)) {
+      throttle.fail(who, 10 * 60);
+      throttle.fail(where, 10 * 60);
       return res.status(401).json({ error: 'bad_credentials' });
     }
+    throttle.clear(who);
     const token = jwt.sign({ uid: u.id }, jwtSecret, { expiresIn: '12h' });
     res.cookie('token', token, {
       httpOnly: true, // JavaScript on the page cannot read it
@@ -174,6 +190,41 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
     ).all(Number(req.params.id)));
   });
 
+  // Paste plain names, one per line.
+  app.post('/api/admin/classes/:id/names', admin, wrap((req, res) => {
+    const classId = Number(req.params.id);
+    if (!db.prepare('SELECT id FROM classes WHERE id = ?').get(classId)) {
+      return res.status(404).json({ error: 'class_not_found' });
+    }
+    const lines = (Array.isArray(req.body?.names) ? req.body.names : []).map(cleanName).filter(Boolean);
+    if (!lines.length || lines.length > 1000) return res.status(400).json({ error: 'bad_list' });
+    const seen = new Set();
+    const skipped = [];
+    let added = 0;
+    db.exec('BEGIN');
+    try {
+      for (const name of lines) {
+        const key = nameKey(name);
+        if (!key || seen.has(key) || inClassByName(db, classId, name)) { skipped.push(name); continue; }
+        seen.add(key);
+        enrollByName(db, classId, name);
+        added++;
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    res.status(201).json({ added, skipped });
+  }));
+
+  // Remove a student from a class (to fix a typo or a wrong line). Past marks are kept.
+  app.delete('/api/admin/classes/:id/students/:studentId', admin, wrap((req, res) => {
+    const r = db.prepare('DELETE FROM enrollments WHERE class_id = ? AND student_id = ?')
+      .run(Number(req.params.id) || 0, Number(req.params.studentId) || 0);
+    r.changes ? res.json({ ok: true }) : res.status(404).json({ error: 'not_enrolled' });
+  }));
+
   // ---------- teacher ----------
   const teacher = guard('teacher');
 
@@ -206,7 +257,9 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
   app.get('/api/teacher/sessions/:id/attendance', teacher, (req, res) => {
     const s = ownedSession(req, res); if (!s) return;
     const rows = db.prepare(
-      `SELECT u.id AS student_id, u.full_name, u.login_id, a.scanned_at, a.method
+      `SELECT u.id AS student_id, u.full_name, u.login_id, a.scanned_at, a.method,
+              u.checkin_hash IS NOT NULL AS protected,
+              (SELECT COUNT(*) FROM attendance x WHERE x.session_id = a.session_id AND x.device_id = a.device_id) AS same_phone
        FROM enrollments e JOIN users u ON u.id = e.student_id
        LEFT JOIN attendance a ON a.student_id = u.id AND a.session_id = ?
        WHERE e.class_id = ? ORDER BY u.full_name`
@@ -215,7 +268,14 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
       open: isOpen(s),
       present: rows.filter((r) => r.scanned_at).length,
       total: rows.length,
-      students: rows.map((r) => ({ ...r, present: !!r.scanned_at })),
+      flagged: rows.filter((r) => r.same_phone > 1).length,
+      students: rows.map((r) => ({
+        ...r,
+        login_id: publicLoginId(r.login_id),
+        present: !!r.scanned_at,
+        protected: !!r.protected,
+        same_phone: r.same_phone > 1 ? r.same_phone : 0, // how many students used this phone
+      })),
     });
   });
 
@@ -228,6 +288,38 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
     }
     db.prepare("INSERT OR IGNORE INTO attendance (session_id, student_id, scanned_at, method) VALUES (?,?,?,'manual')")
       .run(s.id, sid, now());
+    res.json({ ok: true });
+  }));
+
+  // Undo a wrong mark (for example after a "same phone" warning).
+  app.post('/api/teacher/sessions/:id/unmark', teacher, wrap((req, res) => {
+    const s = ownedSession(req, res); if (!s) return;
+    db.prepare('DELETE FROM attendance WHERE session_id = ? AND student_id = ?')
+      .run(s.id, Number(req.body?.student_id) || 0);
+    res.json({ ok: true });
+  }));
+
+  // A student who is not on the list: add them to the class and mark them present.
+  app.post('/api/teacher/sessions/:id/students', teacher, wrap((req, res) => {
+    const s = ownedSession(req, res); if (!s) return;
+    const name = cleanName(req.body?.full_name);
+    if (!nameKey(name)) return res.status(400).json({ error: 'missing_name' });
+    if (inClassByName(db, s.class_id, name)) return res.status(409).json({ error: 'name_exists' });
+    const { id } = enrollByName(db, s.class_id, name);
+    db.prepare("INSERT OR IGNORE INTO attendance (session_id, student_id, scanned_at, method) VALUES (?,?,?,'manual')")
+      .run(s.id, id, now());
+    res.status(201).json({ student_id: id, full_name: name });
+  }));
+
+  // Forgotten password, or someone else took the name: remove the password and forget their phones.
+  app.post('/api/teacher/sessions/:id/reset-access', teacher, wrap((req, res) => {
+    const s = ownedSession(req, res); if (!s) return;
+    const sid = Number(req.body?.student_id) || 0;
+    if (!db.prepare('SELECT 1 FROM enrollments WHERE class_id = ? AND student_id = ?').get(s.class_id, sid)) {
+      return res.status(400).json({ error: 'not_enrolled' });
+    }
+    db.prepare('UPDATE users SET checkin_hash = NULL, checkin_version = checkin_version + 1 WHERE id = ?').run(sid);
+    throttle.clearPrefix(`pin:${sid}:`);
     res.json({ ok: true });
   }));
 
@@ -263,7 +355,7 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
     const lines = [header.map(cell).join(',')];
     for (const st of students) {
       const marks = sessions.map((s) => (att.has(`${s.id}-${st.id}`) ? 'P' : 'A'));
-      lines.push([st.login_id, st.full_name, ...marks, marks.filter((m) => m === 'P').length].map(cell).join(','));
+      lines.push([publicLoginId(st.login_id), st.full_name, ...marks, marks.filter((m) => m === 'P').length].map(cell).join(','));
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="attendance-class-${classId}.csv"`);
@@ -275,7 +367,7 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
 
   // The scan check, in order. Each failed step answers with its own code.
   app.post('/api/student/scan', student, wrap((req, res) => {
-    const token = req.body?.token;
+    const token = tokenFrom(req.body?.token);
     const sid = readTokenSessionId(token);
     const s = sid && db.prepare('SELECT * FROM sessions WHERE id = ?').get(sid);
     if (!s) return res.status(400).json({ error: 'invalid_token' });
@@ -301,6 +393,9 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
        ORDER BY s.starts_at DESC`
     ).all(req.user.id).map((r) => ({ ...r, present: !!r.present })));
   });
+
+  // ---------- check-in without an account ----------
+  addCheckinRoutes(app, { db, jwtSecret, throttle, wrap, now, isOpen });
 
   // ---------- errors ----------
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
