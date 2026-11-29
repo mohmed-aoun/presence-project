@@ -22,6 +22,8 @@
     invalid_or_expired_token: 'QR Code expiré ou invalide. Scannez le code actuellement affiché.',
     not_enrolled: "Vous n'êtes pas inscrit à ce cours.",
     bad_list: 'Liste invalide.',
+    too_many_attempts: "Trop d'essais. Attendez quelques minutes.",
+    name_exists: 'Ce nom est déjà sur la liste de la classe.',
     server_error: 'Erreur du serveur. Réessayez plus tard.',
     network: 'Impossible de joindre le serveur.',
   };

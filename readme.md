@@ -8,6 +8,10 @@ Built for the Faculté des Langues (Université Abou Bekr Belkaid, Tlemcen). The
 
 ---
 
+## Check-in by name (current prototype)
+
+Students scan the QR with their phone's camera, pick their name and confirm; no account needed (`c.html`). The admin pastes plain names. See [docs/DEMO.md](docs/DEMO.md) for hosting and the demo steps. This replaces the logged-in scan described below, which still works for students who have accounts.
+
 ## How it works
 
 There are three roles, each with its own space:

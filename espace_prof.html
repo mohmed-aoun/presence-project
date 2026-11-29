@@ -294,6 +294,18 @@
         .method { color: #64748b; font-size: 11px; }
         #qrcode svg { max-width: 100%; height: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
         .csv-link { display: inline-block; text-decoration: none; }
+        [hidden] { display: none !important; }
+        td.actions { white-space: normal; min-width: 150px; }
+        td .mini { margin: 3px 6px 3px 0; }
+        .flag { display: block; color: #b45309; font-size: 12px; font-weight: bold; margin-top: 5px; }
+        tr.flagged td { background: #fffbeb; }
+        .alert { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 8px; padding: 11px; font-size: 13px; line-height: 1.5; margin: 12px 0; }
+        .add-form { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+        .add-form input { flex: 1; min-width: 180px; padding: 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 14px; }
+        #fullscreen { position: fixed; inset: 0; z-index: 20; background: white; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5vmin; padding: 2vmin; text-align: center; }
+        #fullQr svg { width: min(92vw, 72vh); height: min(92vw, 72vh); display: block; }
+        #fullscreen h2 { margin: 0; font-size: clamp(18px, 3.5vmin, 40px); }
+        #fullInfo { font-size: clamp(18px, 4vmin, 46px); font-weight: bold; color: #123b70; }
     </style>
 </head>
 
@@ -345,11 +357,17 @@
                     <option value="15" selected>15 minutes</option>
                     <option value="30">30 minutes</option>
                     <option value="60">1 heure</option>
+                    <option value="90">1 h 30</option>
                 </select>
 
                 <button class="primary full" id="startBtn" type="button">
                     Démarrer la séance
                 </button>
+
+                <div id="localWarning" class="alert" hidden>
+                    ⚠️ Cette page est ouverte en « localhost » : les téléphones ne pourront pas ouvrir le QR Code.
+                    Ouvrez le site avec l'adresse réseau de cet ordinateur ou son adresse web.
+                </div>
 
                 <div id="qrcode"></div>
 
@@ -359,14 +377,18 @@
                     Aucune séance active
                 </p>
 
+                <button class="primary full" id="fullBtn" type="button" disabled>
+                    ⛶ Afficher en plein écran (amphi)
+                </button>
+
                 <button class="danger full" id="endBtn" type="button" disabled>
                     Terminer la séance
                 </button>
 
                 <p class="notice" style="margin-top:18px">
                     Le QR Code change toutes les quelques secondes : une capture
-                    d'écran partagée ne fonctionne plus. Les étudiants doivent
-                    scanner le code affiché à l'écran.
+                    d'écran partagée expire vite. Les étudiants le scannent avec
+                    l'appareil photo de leur téléphone, sans compte.
                 </p>
             </div>
         </section>
@@ -388,6 +410,13 @@
                     Mise à jour automatique. Vous pouvez marquer manuellement un étudiant
                     présent (par exemple si son téléphone ne fonctionne plus).
                 </p>
+
+                <div id="flagAlert" class="alert" role="status" hidden></div>
+
+                <form id="addForm" class="add-form" hidden>
+                    <input id="addName" placeholder="Étudiant absent de la liste : nom et prénom" maxlength="120" aria-label="Nom et prénom">
+                    <button class="success" type="submit">Ajouter et marquer présent</button>
+                </form>
 
                 <div class="table-wrapper">
                     <table>
@@ -417,6 +446,14 @@
 
     </div>
 </main>
+
+<div id="fullscreen" hidden>
+    <h2 id="fullClass"></h2>
+    <div id="fullQr"></div>
+    <div id="fullInfo"></div>
+    <div>Scannez avec l'appareil photo de votre téléphone</div>
+    <button class="secondary" id="fullClose" type="button">Fermer (Échap)</button>
+</div>
 
 <script src="vendor/qrcode-generator.js"></script>
 <script src="qr-render.js"></script>
@@ -456,6 +493,8 @@
 
     function clearQr() {
         $("qrcode").innerHTML = "";
+        $("fullQr").innerHTML = "";
+        closeFullscreen();
     }
 
     function setControls() {
@@ -463,6 +502,7 @@
         $("endBtn").disabled = !sessionOpen;
         $("classSelect").disabled = sessionOpen;
         $("duration").disabled = sessionOpen;
+        $("fullBtn").disabled = !sessionOpen;
     }
 
     // ---------- stats and table ----------
@@ -481,10 +521,16 @@
         $("presentCount").textContent = present;
         $("absentCount").textContent = total - present;
         $("rate").textContent = rate + "%";
+        $("fullInfo").textContent = present + " / " + total + " présents · " + $("timer").textContent;
     }
 
     function renderTable() {
         const tbody = $("studentTable");
+        const flagged = session ? students.filter((s) => s.same_phone).length : 0;
+        $("addForm").hidden = !session;
+        $("flagAlert").hidden = !flagged;
+        $("flagAlert").textContent = "⚠️ " + flagged + " présences ont été enregistrées depuis un téléphone partagé. " +
+            "Vérifiez que ces étudiants sont bien là (lignes en jaune).";
 
         if (!session) {
             tbody.innerHTML = '<tr><td colspan="5" class="empty">Démarrez une séance pour voir la liste des étudiants.</td></tr>';
@@ -508,15 +554,18 @@
             const cls = s.present ? "present" : "absent";
             const label = s.present ? "Présent" : "Absent";
             const method = s.present && s.method === "manual" ? ' <span class="method">(manuel)</span>' : "";
-            const action = s.present
-                ? ""
-                : '<button class="secondary mini" data-manual="' + s.student_id + '">Marquer présent</button>';
-            return "<tr>" +
-                "<td>" + App.esc(s.full_name) + "</td>" +
-                "<td>" + App.esc(s.login_id) + "</td>" +
+            const button = (act, label) => '<button type="button" class="secondary mini" data-act="' + act +
+                '" data-id="' + s.student_id + '">' + label + "</button>";
+            const action = (s.present ? button("unmark", "Retirer") : button("manual", "Marquer présent")) +
+                (s.protected ? button("reset-access", "Réinitialiser l'accès 🔒") : "");
+            const flag = s.same_phone
+                ? '<span class="flag">⚠ Même téléphone pour ' + s.same_phone + " étudiants</span>" : "";
+            return "<tr" + (s.same_phone ? ' class="flagged"' : "") + ">" +
+                "<td>" + App.esc(s.full_name) + flag + "</td>" +
+                "<td>" + App.esc(s.login_id || "—") + "</td>" +
                 '<td><span class="status ' + cls + '">' + label + "</span>" + method + "</td>" +
                 "<td>" + App.esc(App.fmtTime(s.scanned_at)) + "</td>" +
-                "<td>" + action + "</td></tr>";
+                '<td class="actions">' + action + "</td></tr>";
         }).join("");
         updateStats();
     }
@@ -541,7 +590,10 @@
         if (!session || !sessionOpen) return;
         try {
             const r = await App.api("GET", "/api/teacher/sessions/" + session.id + "/qr");
-            renderQr($("qrcode"), r.token, 240);
+            // The QR is a link: any phone camera opens it. The token after # is never logged by servers.
+            const link = new URL("c.html", location.href).href.split("#")[0] + "#t=" + r.token;
+            renderQr($("qrcode"), link, 260);
+            renderQr($("fullQr"), link, 600);
             // Fetch the next code just after the current one stops being the newest.
             qrTimer = setTimeout(refreshQr, Math.max(1, r.refresh_in) * 1000 + 300);
         } catch (err) {
@@ -560,6 +612,7 @@
         const m = String(Math.floor(remaining / 60)).padStart(2, "0");
         const s = String(remaining % 60).padStart(2, "0");
         $("timer").textContent = m + ":" + s;
+        updateStats();
         if (remaining <= 0) {
             finishUi("La durée de la séance est écoulée.");
             poll();
@@ -622,14 +675,50 @@
         }
     }
 
-    async function markManual(studentId) {
+    const CONFIRM = {
+        "unmark": "Retirer la présence de ",
+        "reset-access": "Supprimer le mot de passe et oublier les téléphones de ",
+    };
+
+    // action = "manual" | "unmark" | "reset-access"
+    async function studentAction(action, studentId) {
         if (!session) return;
+        const st = students.find((x) => x.student_id === studentId);
+        if (CONFIRM[action] && !confirm(CONFIRM[action] + (st ? st.full_name : "cet étudiant") + " ?")) return;
         try {
-            await App.api("POST", "/api/teacher/sessions/" + session.id + "/manual", { student_id: studentId });
+            await App.api("POST", "/api/teacher/sessions/" + session.id + "/" + action, { student_id: studentId });
             poll();
         } catch (err) {
             alert(err.message);
         }
+    }
+
+    async function addStudent(e) {
+        e.preventDefault();
+        const name = $("addName").value.trim();
+        if (!session || !name) return;
+        try {
+            await App.api("POST", "/api/teacher/sessions/" + session.id + "/students", { full_name: name });
+            $("addName").value = "";
+            poll();
+        } catch (err) {
+            alert(err.message);
+        }
+    }
+
+    function openFullscreen() {
+        const c = classes.find((x) => session && x.id === session.classId);
+        $("fullClass").textContent = c ? c.name : "";
+        updateStats();
+        $("fullscreen").hidden = false;
+        // Also hide the browser's bars when the browser allows it.
+        const p = $("fullscreen").requestFullscreen && $("fullscreen").requestFullscreen();
+        if (p) p.catch(() => {});
+    }
+
+    function closeFullscreen() {
+        $("fullscreen").hidden = true;
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
 
     function exportCsv() {
@@ -649,9 +738,15 @@
         renderTable();
     });
     $("studentTable").addEventListener("click", (e) => {
-        const b = e.target.closest("[data-manual]");
-        if (b) markManual(Number(b.dataset.manual));
+        const b = e.target.closest("[data-act]");
+        if (b) studentAction(b.dataset.act, Number(b.dataset.id));
     });
+    $("addForm").addEventListener("submit", addStudent);
+    $("fullBtn").addEventListener("click", openFullscreen);
+    $("fullClose").addEventListener("click", closeFullscreen);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeFullscreen(); });
+    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) $("fullscreen").hidden = true; });
+    $("localWarning").hidden = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
     document.querySelectorAll("[data-filter]").forEach((b) => {
         b.addEventListener("click", () => {
             currentFilter = b.dataset.filter;

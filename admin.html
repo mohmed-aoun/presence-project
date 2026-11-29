@@ -85,6 +85,11 @@ td select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; fon
 .listbox { max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; }
 .listbox div { padding: 8px 12px; border-bottom: 1px solid #edf1f6; font-size: 12px; display: flex; justify-content: space-between; }
 .listbox div:last-child { border: 0; }
+.listbox div { align-items: center; gap: 10px; }
+.listbox div span:first-child { flex: 1; }
+.listbox button { border: 0; background: none; color: #b83232; font-size: 11px; }
+.error.ok { color: #16835d; }
+.or { margin: 18px 0 0; border-top: 1px solid var(--line); padding-top: 12px; font-size: 12px; }
 
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--navy); color: white; padding: 13px 18px; border-radius: 9px; display: none; font-size: 12px; z-index: 10; }
 .toast.show { display: block; }
@@ -275,7 +280,7 @@ function render() {
     $("userSub").textContent = us.length + " compte(s) affiché(s)";
     $("userTable").innerHTML = us.map((u) =>
         "<tr><td><b>" + esc(u.full_name) + "</b></td>" +
-        '<td class="mono">' + esc(u.login_id) + "</td>" +
+        '<td class="mono">' + esc(u.login_id.startsWith("N-") ? "—" : u.login_id) + "</td>" +
         '<td><span class="pill ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + "</span></td>" +
         "<td>" + esc(LANG_LABEL[u.language] || u.language) + "</td></tr>"
     ).join("") || '<tr><td colspan="4" class="empty">Aucun compte.</td></tr>';
@@ -407,22 +412,57 @@ async function openStudents(classId) {
         list = await App.api("GET", "/api/admin/classes/" + classId + "/students");
     } catch (err) { notify(err.message); return; }
 
+    // "N-..." identifiers are internal placeholders for students added by name only.
     const items = list.map((s) =>
-        "<div><span>" + esc(s.full_name) + '</span><span class="mono">' + esc(s.login_id) + "</span></div>").join("")
+        "<div><span>" + esc(s.full_name) + '</span><span class="mono">' + esc(s.login_id.startsWith("N-") ? "" : s.login_id) +
+        '</span><button type="button" data-remove="' + s.id + '">Retirer</button></div>').join("")
         || '<div class="empty">Aucun étudiant inscrit.</div>';
 
     openModal(
         "<h2>" + esc(cls ? cls.name : "Classe") + " — étudiants (" + list.length + ")</h2>" +
         '<div class="listbox">' + items + "</div>" +
+        '<form id="namesForm"><div class="field"><label for="n_text">Coller les noms (un par ligne)</label>' +
+        '<textarea id="n_text" placeholder="Nom Prénom&#10;Nom Prénom"></textarea></div>' +
+        '<p class="hint">Pour le pointage par QR Code, les noms suffisent. Les doublons sont ignorés : ' +
+        "pour deux homonymes, ajoutez une précision (ex. « Benali Amine 2 »).</p>" +
+        '<div class="error" id="n_err" role="status"></div>' +
+        '<div class="actions"><button type="submit" class="primary">Ajouter ces noms</button></div></form>' +
+        '<details class="or"><summary>Autre méthode : comptes avec matricule</summary>' +
         '<form id="listForm"><div class="field"><label for="l_text">Coller une liste d\'étudiants</label>' +
         '<textarea id="l_text" placeholder="ETU011;Nom Prénom&#10;ETU012;Nom Prénom&#10;ETU003"></textarea></div>' +
         '<p class="hint">Une ligne par étudiant : <b>matricule;nom</b> (séparateur : point-virgule, virgule ou tabulation, donc un copier-coller depuis Excel fonctionne). ' +
         "Le nom n'est nécessaire que pour un nouvel étudiant : un compte est alors créé avec un mot de passe aléatoire. " +
         "Un étudiant déjà existant est simplement inscrit à la classe. Si une ligne est invalide, aucune n'est enregistrée.</p>" +
         '<div class="error" id="l_err"></div>' +
-        '<div class="actions"><button type="button" class="secondary" id="l_close">Fermer</button><button type="submit" class="primary">Inscrire</button></div></form>'
+        '<div class="actions"><button type="submit" class="primary">Inscrire</button></div></form></details>' +
+        '<div class="actions"><button type="button" class="secondary" id="l_close">Fermer</button></div>'
     );
     $("l_close").onclick = closeModal;
+    $("modal").querySelector(".listbox").onclick = async (e) => {
+        const b = e.target.closest("[data-remove]");
+        if (!b || !confirm("Retirer cet étudiant de la classe ?")) return;
+        try {
+            await App.api("DELETE", "/api/admin/classes/" + classId + "/students/" + b.dataset.remove);
+            await loadAll();
+            openStudents(classId);
+        } catch (err) { notify(err.message); }
+    };
+    $("namesForm").onsubmit = async (e) => {
+        e.preventDefault();
+        // A copy from Excel with last name and first name in two columns gives tabs: join them.
+        const names = $("n_text").value.split(/\r?\n/).map((l) => l.replace(/\t+/g, " ").trim()).filter(Boolean);
+        if (names.length === 0) { $("n_err").textContent = "La liste est vide."; return; }
+        try {
+            const r = await App.api("POST", "/api/admin/classes/" + classId + "/names", { names });
+            await loadAll();
+            await openStudents(classId);
+            $("n_err").classList.add("ok");
+            $("n_err").textContent = r.added + " nom(s) ajouté(s)." +
+                (r.skipped.length ? " Ignorés (déjà présents) : " + r.skipped.join(", ") : "");
+        } catch (err) {
+            $("n_err").textContent = err.message;
+        }
+    };
     $("listForm").onsubmit = async (e) => {
         e.preventDefault();
         const students = [];
