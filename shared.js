@@ -24,6 +24,8 @@
     bad_list: 'Liste invalide.',
     too_many_attempts: "Trop d'essais. Attendez quelques minutes.",
     name_exists: 'Ce nom est déjà sur la liste de la classe.',
+    user_not_found: 'Compte introuvable.',
+    cannot_delete_self: 'Vous ne pouvez pas supprimer votre propre compte.',
     server_error: 'Erreur du serveur. Réessayez plus tard.',
     network: 'Impossible de joindre le serveur.',
   };

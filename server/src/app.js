@@ -23,6 +23,11 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
   const throttle = createThrottle();
 
   // ---------- helpers ----------
+  // All the changes happen, or none of them.
+  const transaction = (work) => {
+    db.exec('BEGIN');
+    try { work(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  };
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
   // Login check: reads the login cookie and puts the user on req.user.
@@ -114,12 +119,112 @@ export function createApp(db, { jwtSecret = process.env.JWT_SECRET } = {}) {
     }
   }));
 
+  // Edit a name (anyone) or a login (accounts that have one).
+  app.patch('/api/admin/users/:id', admin, wrap((req, res) => {
+    const u = db.prepare('SELECT id, role, full_name, login_id FROM users WHERE id = ?').get(Number(req.params.id) || 0);
+    if (!u) return res.status(404).json({ error: 'user_not_found' });
+    const name = cleanName(req.body?.full_name ?? u.full_name);
+    // Name-only students keep their internal "N-..." placeholder.
+    const login = u.login_id.startsWith('N-') ? u.login_id : String(req.body?.login_id ?? u.login_id).trim();
+    if (!nameKey(name) || !login || (login !== u.login_id && login.startsWith('N-'))) {
+      return res.status(400).json({ error: 'missing_fields' });
+    }
+    if (u.role === 'student') {
+      const classes = db.prepare('SELECT class_id FROM enrollments WHERE student_id = ?').all(u.id);
+      const clash = classes.some(({ class_id }) => {
+        const other = inClassByName(db, class_id, name);
+        return other && other.id !== u.id;
+      });
+      if (clash) return res.status(409).json({ error: 'name_exists' });
+    }
+    try {
+      db.prepare('UPDATE users SET full_name = ?, login_id = ? WHERE id = ?').run(name, login, u.id);
+    } catch {
+      return res.status(409).json({ error: 'login_id_taken' });
+    }
+    res.json({ ok: true });
+  }));
+
+  // New random password for an account that logs in. Shown once.
+  app.post('/api/admin/users/:id/password', admin, wrap((req, res) => {
+    const u = db.prepare('SELECT id, full_name, login_id FROM users WHERE id = ?').get(Number(req.params.id) || 0);
+    if (!u || u.login_id.startsWith('N-')) return res.status(404).json({ error: 'user_not_found' });
+    const password = randomPassword();
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(password, 10), u.id);
+    throttle.clearPrefix(`login:${req.ip}:${u.login_id}`);
+    res.json({ full_name: u.full_name, login_id: u.login_id, password });
+  }));
+
+  // Remove a student's check-in password and make phones forget them.
+  app.post('/api/admin/users/:id/reset-access', admin, wrap((req, res) => {
+    const id = Number(req.params.id) || 0;
+    const r = db.prepare(
+      "UPDATE users SET checkin_hash = NULL, checkin_version = checkin_version + 1 WHERE id = ? AND role = 'student'"
+    ).run(id);
+    if (!r.changes) return res.status(404).json({ error: 'user_not_found' });
+    throttle.clearPrefix(`pin:${id}:`);
+    res.json({ ok: true });
+  }));
+
+  // Delete one or many accounts for good. A student's attendance goes with them. A teacher's
+  // classes become unassigned and their past sessions are kept (handed to this admin).
+  app.post('/api/admin/users/delete', admin, wrap((req, res) => {
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number))].filter(Number.isInteger);
+    if (!ids.length) return res.status(400).json({ error: 'missing_fields' });
+    if (ids.includes(req.user.id)) return res.status(400).json({ error: 'cannot_delete_self' });
+    const steps = [
+      'DELETE FROM attendance WHERE student_id = ?',
+      'UPDATE classes SET teacher_id = NULL WHERE teacher_id = ?',
+    ].map((q) => db.prepare(q));
+    const handOver = db.prepare("UPDATE sessions SET created_by = ?, status = 'closed' WHERE created_by = ?");
+    const remove = db.prepare('DELETE FROM users WHERE id = ?'); // enrollments follow automatically
+    let deleted = 0;
+    transaction(() => {
+      for (const id of ids) {
+        for (const step of steps) step.run(id);
+        handOver.run(req.user.id, id);
+        deleted += Number(remove.run(id).changes);
+      }
+    });
+    res.json({ deleted });
+  }));
+
+  // Rename a class or change its teacher (null = none).
+  app.patch('/api/admin/classes/:id', admin, wrap((req, res) => {
+    const c = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id) || 0);
+    if (!c) return res.status(404).json({ error: 'class_not_found' });
+    const name = req.body?.name === undefined ? c.name : cleanName(req.body.name);
+    const teacherId = req.body?.teacher_id === undefined ? c.teacher_id : req.body.teacher_id;
+    if (!name) return res.status(400).json({ error: 'missing_name' });
+    if (teacherId !== null && !db.prepare("SELECT 1 FROM users WHERE id = ? AND role = 'teacher'").get(Number(teacherId) || 0)) {
+      return res.status(400).json({ error: 'not_a_teacher' });
+    }
+    db.prepare('UPDATE classes SET name = ?, teacher_id = ? WHERE id = ?').run(name, teacherId, c.id);
+    res.json({ ok: true });
+  }));
+
+  // Delete a class with its sessions and attendance. Student accounts stay.
+  app.delete('/api/admin/classes/:id', admin, wrap((req, res) => {
+    const id = Number(req.params.id) || 0;
+    let found = 0;
+    transaction(() => {
+      db.prepare('DELETE FROM sessions WHERE class_id = ?').run(id); // attendance follows
+      found = Number(db.prepare('DELETE FROM classes WHERE id = ?').run(id).changes);
+    });
+    found ? res.json({ ok: true }) : res.status(404).json({ error: 'class_not_found' });
+  }));
+
   app.get('/api/admin/users', admin, (req, res) => {
-    const role = req.query.role;
-    const rows = role
-      ? db.prepare('SELECT id, role, full_name, login_id, language FROM users WHERE role = ? ORDER BY full_name').all(role)
-      : db.prepare('SELECT id, role, full_name, login_id, language FROM users ORDER BY role, full_name').all();
-    res.json(rows);
+    const rows = db.prepare(
+      `SELECT id, role, full_name, login_id, language, checkin_hash IS NOT NULL AS protected
+       FROM users ORDER BY role, full_name`
+    ).all().filter((u) => !req.query.role || u.role === req.query.role);
+    const classes = new Map();
+    for (const e of db.prepare('SELECT class_id, student_id FROM enrollments').all()) {
+      if (!classes.has(e.student_id)) classes.set(e.student_id, []);
+      classes.get(e.student_id).push(e.class_id);
+    }
+    res.json(rows.map((u) => ({ ...u, protected: !!u.protected, class_ids: classes.get(u.id) || [] })));
   });
 
   app.post('/api/admin/classes', admin, wrap((req, res) => {

@@ -115,6 +115,25 @@ td select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; fon
     .fields { grid-template-columns: 1fr; }
     .full { grid-column: auto; }
 }
+.nav button .n { float: right; opacity: .7; font-size: 11px; }
+.small { border: 0; border-radius: 7px; padding: 7px 10px; font-size: 11px; font-weight: bold; background: #edf2fa; color: #365273; margin: 2px 4px 2px 0; }
+.danger { border: 0; border-radius: 8px; padding: 11px 14px; font-size: 12px; font-weight: bold; background: #fdecec; color: #b02a2a; }
+.small.danger { padding: 7px 10px; font-size: 11px; }
+.back { margin-bottom: 14px; }
+.bulk { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 20px; background: #fff8e6; font-size: 12px; flex-wrap: wrap; }
+[hidden] { display: none !important; }
+td.wrap { white-space: normal; }
+td.check, th.check { width: 36px; padding-right: 0; }
+input[type=checkbox] { width: 17px; height: 17px; }
+@media (max-width: 650px) {
+    .nav button .n { float: none; margin-left: 5px; }
+    table { white-space: normal; }
+    thead { display: none; }
+    tr { display: block; padding: 10px 14px; border-top: 1px solid var(--line); }
+    td { display: block; border: 0; padding: 4px 0; }
+    td[data-label]:before { content: attr(data-label) " : "; color: var(--muted); }
+    td.check { float: right; width: auto; }
+}
 </style>
 </head>
 <body>
@@ -122,9 +141,11 @@ td select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; fon
 <div class="app">
 <aside class="side">
     <div class="brand">📚 UniPrésence<small>Faculté des Langues</small></div>
-    <nav class="nav">
-        <button class="active" data-page="classes">▦ Classes</button>
-        <button data-page="users">♙ Utilisateurs</button>
+    <nav class="nav" id="nav">
+        <button type="button" data-page="classes">Classes <span class="n" id="nClasses"></span></button>
+        <button type="button" data-page="teacher">Professeurs <span class="n" id="nTeacher"></span></button>
+        <button type="button" data-page="student">Étudiants <span class="n" id="nStudent"></span></button>
+        <button type="button" data-page="admin">Administrateurs <span class="n" id="nAdmin"></span></button>
     </nav>
     <small class="note">ESPACE ADMINISTRATION<br>Comptes, classes, enseignants et inscriptions.</small>
 </aside>
@@ -134,173 +155,93 @@ td select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; fon
     <span>Faculté des Langues / <b id="crumb">Classes</b></span>
     <span class="who"><span id="adminName">Administrateur</span><button class="secondary" id="logoutBtn" type="button">Déconnexion</button></span>
 </header>
-
-<div class="content">
-
-<!-- ============ CLASSES ============ -->
-<section id="classes" class="section active">
-    <div class="head">
-        <div>
-            <h1>Classes</h1>
-            <p>Créez les classes, assignez un enseignant et inscrivez les étudiants.</p>
-        </div>
-        <button class="primary" id="newClassBtn">＋ Nouvelle classe</button>
-    </div>
-
-    <div class="stats">
-        <div class="stat"><small>Étudiants</small><strong id="sc">0</strong></div>
-        <div class="stat"><small>Enseignants</small><strong id="tc">0</strong></div>
-        <div class="stat"><small>Classes</small><strong id="cc">0</strong></div>
-        <div class="stat"><small>Classes sans enseignant</small><strong id="nt">0</strong></div>
-    </div>
-
-    <div class="panel">
-        <div class="ph">
-            <div><h2>Liste des classes</h2><p id="classSub"></p></div>
-            <input class="search" id="classSearch" placeholder="Rechercher une classe…">
-        </div>
-        <div class="tablewrap">
-            <table>
-                <thead><tr><th>CLASSE</th><th>ENSEIGNANT</th><th>ÉTUDIANTS</th><th>ACTION</th></tr></thead>
-                <tbody id="classTable"></tbody>
-            </table>
-        </div>
-    </div>
-</section>
-
-<!-- ============ USERS ============ -->
-<section id="users" class="section">
-    <div class="head">
-        <div>
-            <h1>Utilisateurs</h1>
-            <p>Comptes des enseignants, des étudiants et des administrateurs.</p>
-        </div>
-        <button class="primary" id="newUserBtn">＋ Ajouter un utilisateur</button>
-    </div>
-
-    <div class="panel">
-        <div class="ph">
-            <div><h2>Tous les comptes</h2><p id="userSub"></p></div>
-            <div class="tools">
-                <select id="roleFilter">
-                    <option value="">Tous les rôles</option>
-                    <option value="teacher">Enseignants</option>
-                    <option value="student">Étudiants</option>
-                    <option value="admin">Administrateurs</option>
-                </select>
-                <input class="search" id="userSearch" placeholder="Rechercher nom ou identifiant…">
-            </div>
-        </div>
-        <div class="tablewrap">
-            <table>
-                <thead><tr><th>NOM</th><th>IDENTIFIANT</th><th>RÔLE</th><th>LANGUE</th></tr></thead>
-                <tbody id="userTable"></tbody>
-            </table>
-        </div>
-    </div>
-</section>
-
-</div>
+<div class="content" id="content"></div>
 </main>
 </div>
 
 <div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script src="shared.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = App.esc;
-const ROLE_LABEL = { admin: "Administrateur", teacher: "Enseignant", student: "Étudiant" };
-const LANG_LABEL = { fr: "Français", ar: "العربية", en: "English" };
+const TITLE = { classes: "Classes", teacher: "Professeurs", student: "Étudiants", admin: "Administrateurs" };
 
+let me = null;
 let users = [];
 let classes = [];
+let page = "classes";
+let openClass = null;          // id of the class being viewed
+let search = "";
+let classFilter = "";          // "", a class id, or "none"
+const selected = new Set();    // ids ticked for deletion
 
 // ---------- small helpers ----------
+let toastTimer = null;
 function notify(text) {
     $("toast").textContent = text;
     $("toast").classList.add("show");
-    setTimeout(() => $("toast").classList.remove("show"), 2600);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3500);
 }
-
 function openModal(html) { $("modal").innerHTML = html; $("modalBg").classList.add("open"); }
 function closeModal() { $("modalBg").classList.remove("open"); $("modal").innerHTML = ""; }
-$("modalBg").addEventListener("click", (e) => { if (e.target === $("modalBg")) closeModal(); });
+$("modalBg").addEventListener("click", (e) => { if (e.target === $("modalBg") && !$("doneCreds")) closeModal(); });
 
-function go(page) {
-    document.querySelectorAll(".section").forEach((x) => x.classList.toggle("active", x.id === page));
-    document.querySelectorAll("[data-page]").forEach((x) => x.classList.toggle("active", x.dataset.page === page));
-    $("crumb").textContent = page === "classes" ? "Classes" : "Utilisateurs";
-}
-document.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => go(b.dataset.page)));
+const byRole = (role) => users.filter((u) => u.role === role);
+const userById = (id) => users.find((u) => u.id === id);
+const classById = (id) => classes.find((c) => c.id === id);
+const login = (u) => (u.login_id.startsWith("N-") ? "" : u.login_id);   // "N-..." = added by name only
+const lines = (text) => text.split(/\r?\n/).map((l) => l.replace(/\t+/g, " ").trim()).filter(Boolean);
+const matches = (u) => (u.full_name + " " + login(u)).toLowerCase().includes(search.toLowerCase());
+const option = (value, label, current) =>
+    '<option value="' + value + '"' + (String(value) === String(current ?? "") ? " selected" : "") + ">" + esc(label) + "</option>";
+const teacherOptions = (current) =>
+    option("", "— Aucun professeur —", current) + byRole("teacher").map((t) => option(t.id, t.full_name, current)).join("");
 
-const teachers = () => users.filter((u) => u.role === "teacher");
-
-// ---------- loading ----------
 async function loadAll() {
-    try {
-        [users, classes] = await Promise.all([
-            App.api("GET", "/api/admin/users"),
-            App.api("GET", "/api/admin/classes"),
-        ]);
-        render();
-    } catch (err) {
-        notify(err.message);
-    }
+    [users, classes] = await Promise.all([
+        App.api("GET", "/api/admin/users"),
+        App.api("GET", "/api/admin/classes"),
+    ]);
+    for (const id of selected) if (!userById(id)) selected.delete(id);
+    if (openClass && !classById(openClass)) openClass = null;
+    render();
 }
 
-// ---------- rendering ----------
-function render() {
-    $("sc").textContent = users.filter((u) => u.role === "student").length;
-    $("tc").textContent = teachers().length;
-    $("cc").textContent = classes.length;
-    $("nt").textContent = classes.filter((c) => !c.teacher_id).length;
-
-    // classes
-    const q = $("classSearch").value.toLowerCase();
-    const cs = classes.filter((c) => (c.name + " " + (c.teacher_name || "")).toLowerCase().includes(q));
-    $("classSub").textContent = cs.length + " classe(s) affichée(s)";
-    $("classTable").innerHTML = cs.map((c) => {
-        const opts = ['<option value="">— Aucun —</option>']
-            .concat(teachers().map((t) =>
-                '<option value="' + t.id + '"' + (t.id === c.teacher_id ? " selected" : "") + ">" + esc(t.full_name) + "</option>"))
-            .join("");
-        return "<tr><td><b>" + esc(c.name) + "</b></td>" +
-            '<td><select data-assign="' + c.id + '">' + opts + "</select></td>" +
-            "<td>" + c.student_count + "</td>" +
-            '<td><button class="secondary" data-students="' + c.id + '">Étudiants</button></td></tr>';
-    }).join("") || '<tr><td colspan="4" class="empty">Aucune classe.</td></tr>';
-
-    // users
-    const uq = $("userSearch").value.toLowerCase();
-    const role = $("roleFilter").value;
-    const us = users.filter((u) =>
-        (!role || u.role === role) && (u.full_name + " " + u.login_id).toLowerCase().includes(uq));
-    $("userSub").textContent = us.length + " compte(s) affiché(s)";
-    $("userTable").innerHTML = us.map((u) =>
-        "<tr><td><b>" + esc(u.full_name) + "</b></td>" +
-        '<td class="mono">' + esc(u.login_id.startsWith("N-") ? "—" : u.login_id) + "</td>" +
-        '<td><span class="pill ' + esc(u.role) + '">' + esc(ROLE_LABEL[u.role] || u.role) + "</span></td>" +
-        "<td>" + esc(LANG_LABEL[u.language] || u.language) + "</td></tr>"
-    ).join("") || '<tr><td colspan="4" class="empty">Aucun compte.</td></tr>';
-}
-["classSearch", "userSearch", "roleFilter"].forEach((id) => $(id).addEventListener("input", render));
-
-// ---------- teacher assignment ----------
-$("classTable").addEventListener("change", async (e) => {
-    const sel = e.target.closest("[data-assign]");
-    if (!sel) return;
-    if (!sel.value) { notify("Choisissez un enseignant."); render(); return; }
+// Do something on the server, refresh the screen, report errors.
+async function run(work, success) {
     try {
-        await App.api("PUT", "/api/admin/classes/" + sel.dataset.assign + "/teacher", { teacher_id: Number(sel.value) });
-        notify("Enseignant assigné.");
+        const result = await work();
         await loadAll();
+        if (success) notify(success);
+        return result;
     } catch (err) {
         notify(err.message);
         render();
+        return null;
     }
-});
+}
+
+// A small form in a pop-up. save() does the work; errors stay in the pop-up.
+function formModal(title, fields, button, save) {
+    openModal('<h2>' + esc(title) + '</h2><form id="mForm"><div class="fields">' + fields + '</div>' +
+        '<div class="error" id="mError" role="alert"></div><div class="actions">' +
+        '<button type="button" class="secondary" id="mCancel">Annuler</button>' +
+        '<button type="submit" class="primary">' + esc(button) + "</button></div></form>");
+    $("mCancel").onclick = closeModal;
+    $("mForm").onsubmit = async (e) => {
+        e.preventDefault();
+        try { await save(); } catch (err) { $("mError").textContent = err.message; }
+    };
+    const first = $("modal").querySelector("input, textarea, select");
+    if (first) first.focus();
+}
+const field = (id, label, control) =>
+    '<div class="field full"><label for="' + id + '">' + label + "</label>" + control + "</div>";
+const textInput = (id, label, value) =>
+    field(id, label, '<input id="' + id + '" value="' + esc(value || "") + '" required autocomplete="off">');
 
 // ---------- one-time passwords ----------
 // The server returns a new account's password only once. Show it clearly and let the admin save it.
@@ -334,166 +275,254 @@ function showCredentials(title, rows) {
     $("doneCreds").onclick = closeModal;
 }
 
-// ---------- new user ----------
-$("newUserBtn").addEventListener("click", () => {
-    openModal(
-        "<h2>Ajouter un utilisateur</h2>" +
-        '<form id="userForm"><div class="fields">' +
-        '<div class="field"><label for="u_role">Rôle</label><select id="u_role">' +
-        '<option value="student">Étudiant</option><option value="teacher">Enseignant</option><option value="admin">Administrateur</option></select></div>' +
-        '<div class="field"><label for="u_lang">Langue</label><select id="u_lang"><option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option></select></div>' +
-        '<div class="field full"><label for="u_name">Nom et prénom</label><input id="u_name" required></div>' +
-        '<div class="field"><label for="u_login">Matricule / identifiant</label><input id="u_login" required autocapitalize="off"></div>' +
-        '<div class="field"><label for="u_pw">Mot de passe (optionnel)</label><input id="u_pw" placeholder="Généré automatiquement"></div>' +
-        "</div>" +
-        '<p class="hint">Sans mot de passe, un mot de passe aléatoire est généré et affiché une seule fois.</p>' +
-        '<div class="error" id="u_err"></div>' +
-        '<div class="actions"><button type="button" class="secondary" id="u_cancel">Annuler</button><button type="submit" class="primary">Créer</button></div></form>'
-    );
-    $("u_cancel").onclick = closeModal;
-    $("userForm").onsubmit = async (e) => {
-        e.preventDefault();
-        const body = {
-            role: $("u_role").value,
-            full_name: $("u_name").value.trim(),
-            login_id: $("u_login").value.trim(),
-            language: $("u_lang").value,
-        };
-        if ($("u_pw").value) body.password = $("u_pw").value;
-        try {
+
+// ---------- rendering ----------
+const heading = (title, sub, button) =>
+    '<div class="head"><div><h1>' + esc(title) + "</h1><p>" + esc(sub) + "</p></div>" + (button || "") + "</div>";
+const btn = (act, id, label, extra) =>
+    '<button type="button" class="small ' + (extra || "") + '" data-act="' + act + '" data-id="' + id + '">' + label + "</button>";
+const table = (head, rows, empty) =>
+    '<div class="tablewrap"><table><thead><tr>' + head + "</tr></thead><tbody>" +
+    (rows || '<tr><td colspan="6" class="empty">' + empty + "</td></tr>") + "</tbody></table></div>";
+
+function render() {
+    $("nClasses").textContent = classes.length;
+    $("nTeacher").textContent = byRole("teacher").length;
+    $("nStudent").textContent = byRole("student").length;
+    $("nAdmin").textContent = byRole("admin").length;
+    document.querySelectorAll("[data-page]").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+    const cls = page === "classes" && openClass ? classById(openClass) : null;
+    $("crumb").textContent = TITLE[page] + (cls ? " / " + cls.name : "");
+    if (cls) renderClass(cls);
+    else if (page === "classes") renderClasses();
+    else renderPeople();
+}
+
+function renderClasses() {
+    const rows = classes.map((c) =>
+        '<tr><td><b>' + esc(c.name) + "</b></td>" +
+        '<td data-label="Professeur">' + (c.teacher_name ? esc(c.teacher_name) : '<span class="warn">Aucun</span>') + "</td>" +
+        '<td data-label="Étudiants">' + c.student_count + "</td>" +
+        '<td class="wrap">' + btn("open-class", c.id, "Ouvrir et ajouter des étudiants →") +
+        btn("delete-class", c.id, "Supprimer", "danger") + "</td></tr>").join("");
+    $("content").innerHTML =
+        heading("Classes", "Ouvrez une classe pour ajouter ses étudiants.",
+            '<button type="button" class="primary" data-act="new-class">＋ Nouvelle classe</button>') +
+        '<div class="panel">' + table("<th>CLASSE</th><th>PROFESSEUR</th><th>ÉTUDIANTS</th><th>ACTIONS</th>", rows, "Aucune classe.") + "</div>";
+}
+
+function renderClass(c) {
+    const list = byRole("student").filter((u) => u.class_ids.includes(c.id));
+    const rows = list.map((u) =>
+        "<tr><td><b>" + esc(u.full_name) + "</b>" + (u.protected ? " 🔒" : "") + "</td>" +
+        '<td data-label="Matricule" class="mono">' + esc(login(u) || "—") + "</td>" +
+        '<td class="wrap">' + btn("edit-user", u.id, "Modifier") + btn("remove-from-class", u.id, "Retirer de la classe") + "</td></tr>").join("");
+    $("content").innerHTML =
+        '<button type="button" class="secondary back" data-act="back">← Toutes les classes</button>' +
+        heading(c.name, list.length + " étudiant(s) · " + (c.teacher_name || "aucun professeur"),
+            '<button type="button" class="primary" data-act="add-to-class" data-id="' + c.id + '">＋ Ajouter des étudiants</button>') +
+        '<div class="panel"><div class="ph"><div class="tools">' +
+        btn("edit-class", c.id, "Modifier le nom ou le professeur") + btn("delete-class", c.id, "Supprimer la classe", "danger") +
+        "</div></div>" + table("<th>NOM</th><th>MATRICULE</th><th>ACTIONS</th>", rows,
+            "Aucun étudiant. Utilisez « Ajouter des étudiants ».") + "</div>";
+}
+
+const ADD_LABEL = { teacher: "＋ Ajouter un professeur", student: "＋ Ajouter des étudiants", admin: "＋ Ajouter un administrateur" };
+
+function renderPeople() {
+    const filters = page === "student"
+        ? '<select id="classFilter" aria-label="Classe">' + option("", "Toutes les classes", classFilter) +
+          option("none", "Sans classe", classFilter) + classes.map((c) => option(c.id, c.name, classFilter)).join("") + "</select>"
+        : "";
+    $("content").innerHTML =
+        heading(TITLE[page], page === "student" ? "Cochez plusieurs lignes pour les supprimer en une fois."
+            : "Comptes qui se connectent avec un identifiant et un mot de passe.",
+            '<button type="button" class="primary" data-act="add-' + page + '">' + ADD_LABEL[page] + "</button>") +
+        '<div class="panel"><div class="ph"><p id="count"></p><div class="tools">' + filters +
+        '<input class="search" id="search" type="search" placeholder="Rechercher…" aria-label="Rechercher" value="' + esc(search) + '"></div></div>' +
+        '<div class="bulk" id="bulk" hidden><span id="bulkText"></span><span>' +
+        '<button type="button" class="secondary" data-act="clear-selection">Tout décocher</button> ' +
+        '<button type="button" class="danger" data-act="delete-selected">Supprimer la sélection</button></span></div>' +
+        '<div id="list"></div></div>';
+    $("search").oninput = (e) => { search = e.target.value; renderList(); };
+    if ($("classFilter")) $("classFilter").onchange = (e) => { classFilter = e.target.value; selected.clear(); renderList(); };
+    renderList();
+}
+
+function visiblePeople() {
+    return byRole(page).filter(matches).filter((u) => {
+        if (page !== "student" || !classFilter) return true;
+        return classFilter === "none" ? !u.class_ids.length : u.class_ids.includes(Number(classFilter));
+    });
+}
+
+function renderList() {
+    const list = visiblePeople();
+    const check = (u) => u.id === me.id ? '<td class="check"></td>' :
+        '<td class="check"><input type="checkbox" data-select="' + u.id + '" aria-label="Sélectionner ' + esc(u.full_name) + '"' +
+        (selected.has(u.id) ? " checked" : "") + "></td>";
+    const rows = list.map((u) => {
+        const student = u.role === "student";
+        const theirs = (student ? u.class_ids.map(classById) : classes.filter((c) => c.teacher_id === u.id))
+            .filter(Boolean).map((c) => c.name).join(", ");
+        return "<tr>" + check(u) + "<td><b>" + esc(u.full_name) + "</b>" + (u.protected ? " 🔒" : "") + "</td>" +
+            (u.role === "admin" ? "" : '<td data-label="Classes" class="wrap">' + esc(theirs || "—") + "</td>") +
+            '<td data-label="Identifiant" class="mono">' + esc(login(u) || "—") + "</td>" +
+            '<td class="wrap">' + btn("edit-user", u.id, "Modifier") +
+            (login(u) ? btn("new-password", u.id, "Nouveau mot de passe") : "") +
+            (u.protected ? btn("reset-access", u.id, "Réinitialiser l'accès") : "") +
+            (u.id === me.id ? "" : btn("delete-user", u.id, "Supprimer", "danger")) + "</td></tr>";
+    }).join("");
+    const all = list.filter((u) => u.id !== me.id);
+    const head = '<th class="check"><input type="checkbox" id="selectAll" aria-label="Tout sélectionner"' +
+        (all.length && all.every((u) => selected.has(u.id)) ? " checked" : "") + "></th><th>NOM</th>" +
+        (page === "admin" ? "" : "<th>CLASSES</th>") + "<th>IDENTIFIANT</th><th>ACTIONS</th>";
+    $("list").innerHTML = table(head, rows, "Aucun compte.");
+    $("count").textContent = list.length + " compte(s)";
+    $("selectAll").onchange = (e) => {
+        all.forEach((u) => (e.target.checked ? selected.add(u.id) : selected.delete(u.id)));
+        renderList();
+    };
+    $("bulk").hidden = !selected.size;
+    $("bulkText").textContent = selected.size + " sélectionné(s)";
+}
+
+// ---------- adding ----------
+// Paste or type names, one per line, into a class.
+function addStudents(classId) {
+    if (!classes.length) { notify("Créez d'abord une classe."); return; }
+    formModal("Ajouter des étudiants",
+        field("a_class", "Classe", '<select id="a_class" required>' +
+            (classId ? "" : option("", "— Choisir une classe —", "")) +
+            classes.map((c) => option(c.id, c.name, classId)).join("") + "</select>") +
+        field("a_names", "Un nom par ligne (un seul ou toute une liste)",
+            '<textarea id="a_names" required placeholder="Nom Prénom&#10;Nom Prénom"></textarea>'),
+        "Ajouter",
+        async () => {
+            const names = lines($("a_names").value);
+            if (!names.length) throw new Error("La liste est vide.");
+            const target = Number($("a_class").value);
+            const r = await App.api("POST", "/api/admin/classes/" + target + "/names", { names });
+            await loadAll();
+            openModal("<h2>" + r.added + " étudiant(s) ajouté(s)</h2>" +
+                (r.skipped.length ? '<p class="hint">Ignorés car déjà dans la classe ou répétés : ' + esc(r.skipped.join(", ")) +
+                    ".<br>Pour deux homonymes, ajoutez une précision (ex. « Benali Amine 2 »).</p>" : "") +
+                '<div class="actions"><button type="button" class="primary" id="mOk">OK</button></div>');
+            $("mOk").onclick = closeModal;
+        });
+}
+
+function addAccount(role) {
+    formModal(ADD_LABEL[role].replace("＋ ", ""),
+        textInput("u_name", "Nom et prénom") + textInput("u_login", "Identifiant de connexion") +
+        field("u_pw", "Mot de passe (vide = généré automatiquement)", '<input id="u_pw" autocomplete="off">'),
+        "Créer",
+        async () => {
+            const body = { role, full_name: $("u_name").value.trim(), login_id: $("u_login").value.trim() };
+            if ($("u_pw").value) body.password = $("u_pw").value;
             const r = await App.api("POST", "/api/admin/users", body);
             await loadAll();
             showCredentials("Compte créé", [{ full_name: body.full_name, login_id: r.login_id, password: r.password }]);
-        } catch (err) {
-            $("u_err").textContent = err.message;
-        }
-    };
-});
-
-// ---------- new class ----------
-$("newClassBtn").addEventListener("click", () => {
-    const opts = ['<option value="">— Aucun pour l\'instant —</option>']
-        .concat(teachers().map((t) => '<option value="' + t.id + '">' + esc(t.full_name) + "</option>")).join("");
-    openModal(
-        "<h2>Nouvelle classe</h2>" +
-        '<form id="classForm"><div class="fields">' +
-        '<div class="field full"><label for="c_name">Nom de la classe</label><input id="c_name" placeholder="Ex. Anglais L2 - Groupe 1" required></div>' +
-        '<div class="field full"><label for="c_teacher">Enseignant</label><select id="c_teacher">' + opts + "</select></div>" +
-        "</div>" +
-        '<div class="error" id="c_err"></div>' +
-        '<div class="actions"><button type="button" class="secondary" id="c_cancel">Annuler</button><button type="submit" class="primary">Créer</button></div></form>'
-    );
-    $("c_cancel").onclick = closeModal;
-    $("classForm").onsubmit = async (e) => {
-        e.preventDefault();
-        const body = { name: $("c_name").value.trim() };
-        if ($("c_teacher").value) body.teacher_id = Number($("c_teacher").value);
-        try {
-            await App.api("POST", "/api/admin/classes", body);
-            closeModal();
-            notify("Classe créée.");
-            await loadAll();
-        } catch (err) {
-            $("c_err").textContent = err.message;
-        }
-    };
-});
-
-// ---------- class students ----------
-$("classTable").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-students]");
-    if (b) openStudents(Number(b.dataset.students));
-});
-
-async function openStudents(classId) {
-    const cls = classes.find((c) => c.id === classId);
-    let list = [];
-    try {
-        list = await App.api("GET", "/api/admin/classes/" + classId + "/students");
-    } catch (err) { notify(err.message); return; }
-
-    // "N-..." identifiers are internal placeholders for students added by name only.
-    const items = list.map((s) =>
-        "<div><span>" + esc(s.full_name) + '</span><span class="mono">' + esc(s.login_id.startsWith("N-") ? "" : s.login_id) +
-        '</span><button type="button" data-remove="' + s.id + '">Retirer</button></div>').join("")
-        || '<div class="empty">Aucun étudiant inscrit.</div>';
-
-    openModal(
-        "<h2>" + esc(cls ? cls.name : "Classe") + " — étudiants (" + list.length + ")</h2>" +
-        '<div class="listbox">' + items + "</div>" +
-        '<form id="namesForm"><div class="field"><label for="n_text">Coller les noms (un par ligne)</label>' +
-        '<textarea id="n_text" placeholder="Nom Prénom&#10;Nom Prénom"></textarea></div>' +
-        '<p class="hint">Pour le pointage par QR Code, les noms suffisent. Les doublons sont ignorés : ' +
-        "pour deux homonymes, ajoutez une précision (ex. « Benali Amine 2 »).</p>" +
-        '<div class="error" id="n_err" role="status"></div>' +
-        '<div class="actions"><button type="submit" class="primary">Ajouter ces noms</button></div></form>' +
-        '<details class="or"><summary>Autre méthode : comptes avec matricule</summary>' +
-        '<form id="listForm"><div class="field"><label for="l_text">Coller une liste d\'étudiants</label>' +
-        '<textarea id="l_text" placeholder="ETU011;Nom Prénom&#10;ETU012;Nom Prénom&#10;ETU003"></textarea></div>' +
-        '<p class="hint">Une ligne par étudiant : <b>matricule;nom</b> (séparateur : point-virgule, virgule ou tabulation, donc un copier-coller depuis Excel fonctionne). ' +
-        "Le nom n'est nécessaire que pour un nouvel étudiant : un compte est alors créé avec un mot de passe aléatoire. " +
-        "Un étudiant déjà existant est simplement inscrit à la classe. Si une ligne est invalide, aucune n'est enregistrée.</p>" +
-        '<div class="error" id="l_err"></div>' +
-        '<div class="actions"><button type="submit" class="primary">Inscrire</button></div></form></details>' +
-        '<div class="actions"><button type="button" class="secondary" id="l_close">Fermer</button></div>'
-    );
-    $("l_close").onclick = closeModal;
-    $("modal").querySelector(".listbox").onclick = async (e) => {
-        const b = e.target.closest("[data-remove]");
-        if (!b || !confirm("Retirer cet étudiant de la classe ?")) return;
-        try {
-            await App.api("DELETE", "/api/admin/classes/" + classId + "/students/" + b.dataset.remove);
-            await loadAll();
-            openStudents(classId);
-        } catch (err) { notify(err.message); }
-    };
-    $("namesForm").onsubmit = async (e) => {
-        e.preventDefault();
-        // A copy from Excel with last name and first name in two columns gives tabs: join them.
-        const names = $("n_text").value.split(/\r?\n/).map((l) => l.replace(/\t+/g, " ").trim()).filter(Boolean);
-        if (names.length === 0) { $("n_err").textContent = "La liste est vide."; return; }
-        try {
-            const r = await App.api("POST", "/api/admin/classes/" + classId + "/names", { names });
-            await loadAll();
-            await openStudents(classId);
-            $("n_err").classList.add("ok");
-            $("n_err").textContent = r.added + " nom(s) ajouté(s)." +
-                (r.skipped.length ? " Ignorés (déjà présents) : " + r.skipped.join(", ") : "");
-        } catch (err) {
-            $("n_err").textContent = err.message;
-        }
-    };
-    $("listForm").onsubmit = async (e) => {
-        e.preventDefault();
-        const students = [];
-        for (const raw of $("l_text").value.split(/\r?\n/)) {
-            const line = raw.trim();
-            if (!line) continue;
-            const m = line.match(/^([^\t;,]+?)\s*[\t;,]\s*(.+)$/);
-            students.push(m ? { login_id: m[1].trim(), full_name: m[2].trim() } : { login_id: line });
-        }
-        if (students.length === 0) { $("l_err").textContent = "La liste est vide."; return; }
-        try {
-            const r = await App.api("POST", "/api/admin/classes/" + classId + "/students", { students });
-            await loadAll();
-            if (r.created.length) {
-                showCredentials(r.enrolled + " étudiant(s) inscrit(s) — " + r.created.length + " nouveau(x) compte(s)", r.created);
-            } else {
-                closeModal();
-                notify(r.enrolled + " étudiant(s) inscrit(s).");
-            }
-        } catch (err) {
-            $("l_err").textContent = err.detail ? err.message + " (" + err.detail + ")" : err.message;
-        }
-    };
+        });
 }
 
+function classForm(c) {
+    formModal(c ? "Modifier la classe" : "Nouvelle classe",
+        textInput("c_name", "Nom de la classe", c && c.name) +
+        field("c_teacher", "Professeur", '<select id="c_teacher">' + teacherOptions(c && c.teacher_id) + "</select>"),
+        c ? "Enregistrer" : "Créer",
+        async () => {
+            const body = { name: $("c_name").value.trim(), teacher_id: Number($("c_teacher").value) || null };
+            const r = await App.api(c ? "PATCH" : "POST", "/api/admin/classes" + (c ? "/" + c.id : ""), body);
+            if (!c) openClass = r.id;
+            closeModal();
+            await loadAll();
+            notify(c ? "Classe modifiée." : "Classe créée. Ajoutez maintenant ses étudiants.");
+        });
+}
+
+function editUser(u) {
+    formModal("Modifier le compte",
+        textInput("e_name", "Nom et prénom", u.full_name) +
+        (login(u) ? textInput("e_login", "Identifiant", u.login_id) : ""),
+        "Enregistrer",
+        async () => {
+            const body = { full_name: $("e_name").value.trim() };
+            if ($("e_login")) body.login_id = $("e_login").value.trim();
+            await App.api("PATCH", "/api/admin/users/" + u.id, body);
+            closeModal();
+            await loadAll();
+            notify("Compte modifié.");
+        });
+}
+
+// ---------- deleting ----------
+async function deleteUsers(ids) {
+    const one = ids.length === 1 ? userById(ids[0]) : null;
+    const what = one ? "« " + one.full_name + " »" : ids.length + " comptes";
+    if (!confirm("Supprimer définitivement " + what + " ?\n\nLes présences des étudiants supprimés sont effacées. " +
+        "Les classes d'un professeur supprimé restent, sans professeur.")) return;
+    const r = await run(() => App.api("POST", "/api/admin/users/delete", { ids }));
+    if (r) notify(r.deleted + " compte(s) supprimé(s).");
+}
+
+// ---------- clicks ----------
+const ACTIONS = {
+    "back": () => { openClass = null; render(); },
+    "open-class": (id) => { openClass = id; render(); },
+    "new-class": () => classForm(null),
+    "edit-class": (id) => classForm(classById(id)),
+    "delete-class": (id) => {
+        if (!confirm("Supprimer la classe « " + classById(id).name + " » ?\n\nSes séances et ses présences sont effacées. " +
+            "Les comptes des étudiants restent.")) return;
+        run(() => App.api("DELETE", "/api/admin/classes/" + id), "Classe supprimée.");
+    },
+    "add-to-class": (id) => addStudents(id),
+    "add-student": () => addStudents(Number(classFilter) || null),
+    "add-teacher": () => addAccount("teacher"),
+    "add-admin": () => addAccount("admin"),
+    "edit-user": (id) => editUser(userById(id)),
+    "remove-from-class": (id) => {
+        if (!confirm("Retirer « " + userById(id).full_name + " » de cette classe ?")) return;
+        run(() => App.api("DELETE", "/api/admin/classes/" + openClass + "/students/" + id), "Retiré de la classe.");
+    },
+    "new-password": async (id) => {
+        if (!confirm("Créer un nouveau mot de passe pour « " + userById(id).full_name + " » ? L'ancien ne fonctionnera plus.")) return;
+        const r = await run(() => App.api("POST", "/api/admin/users/" + id + "/password"));
+        if (r) showCredentials("Nouveau mot de passe", [r]);
+    },
+    "reset-access": (id) => {
+        if (!confirm("Supprimer le mot de passe de présence de « " + userById(id).full_name + " » ?")) return;
+        run(() => App.api("POST", "/api/admin/users/" + id + "/reset-access"), "Accès réinitialisé.");
+    },
+    "delete-user": (id) => deleteUsers([id]),
+    "delete-selected": () => deleteUsers([...selected]),
+    "clear-selection": () => { selected.clear(); renderList(); },
+};
+$("content").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (b) ACTIONS[b.dataset.act](Number(b.dataset.id) || null);
+});
+$("content").addEventListener("change", (e) => {
+    const box = e.target.closest("[data-select]");
+    if (!box) return;
+    const id = Number(box.dataset.select);
+    if (box.checked) selected.add(id); else selected.delete(id);
+    renderList();
+});
+$("nav").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-page]");
+    if (!b) return;
+    page = b.dataset.page;
+    openClass = null; search = ""; classFilter = ""; selected.clear();
+    render();
+});
 $("logoutBtn").addEventListener("click", App.logout);
 
 (async function init() {
-    const me = await App.requireRole("admin");
+    me = await App.requireRole("admin");
     $("adminName").textContent = me.full_name;
-    loadAll();
+    try { await loadAll(); } catch (err) { notify(err.message); }
 })();
 </script>
 </body>

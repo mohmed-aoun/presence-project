@@ -43,9 +43,18 @@ Phones must be able to reach the laptop. Choose one:
 Keep the laptop plugged in and stop it from sleeping.
 
 ## Set up the demo (admin)
-1. **Utilisateurs → Ajouter**: create the two professors (role Enseignant). Note their passwords.
+1. **Professeurs → Ajouter un professeur**: create the two professors. Note their passwords.
 2. **Classes → Nouvelle classe**: one per group, choose its professor.
-3. Click **Étudiants** and paste the names, one per line.
+3. Inside the class, click **Ajouter des étudiants** and paste the names, one per line.
+4. To clean up test accounts: **Étudiants**, tick them, **Supprimer la sélection** (their attendance is erased).
+
+## Updating the server after a code change
+```bash
+cd ~/presence-project
+sudo docker compose exec app node src/backup.js /data/backups
+git pull
+sudo docker compose up -d --build
+```
 
 ## In the room (professor)
 1. Log in, choose the class and duration, **Démarrer la séance**, then **plein écran**.

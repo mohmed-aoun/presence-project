@@ -194,6 +194,40 @@ test('repeated wrong logins are throttled', async () => {
   assert.equal((await c('POST', '/api/login', { login_id: 'prof2', password: 'password' })).status, 429);
 });
 
+test('admin edits, resets and deletes accounts and classes', async () => {
+  const users = async () => (await admin('GET', '/api/admin/users')).body;
+  const find = async (name) => (await users()).find((u) => u.full_name === name);
+  const prof2 = await find('prof2');
+  const newPw = await admin('POST', `/api/admin/users/${prof2.id}/password`);
+  assert.equal(newPw.status, 200);
+  await admin('PATCH', `/api/admin/users/${prof2.id}`, { full_name: 'Prof Deux', login_id: 'deux' });
+  assert.equal((await admin('PATCH', `/api/admin/users/${prof2.id}`, { login_id: 'prof' })).status, 409);
+
+  const amine = await find('Benali Amine');
+  assert.ok(amine.class_ids.includes(classId));
+  assert.equal((await admin('PATCH', `/api/admin/users/${amine.id}`, { full_name: 'amina benali' })).body.error, 'name_exists');
+  assert.equal((await admin('PATCH', `/api/admin/users/${amine.id}`, { full_name: 'Benali Amine B' })).status, 200);
+
+  const me = await find('admin');
+  assert.equal((await admin('POST', '/api/admin/users/delete', { ids: [amine.id, me.id] })).body.error, 'cannot_delete_self');
+  assert.ok(await find('Benali Amine B'));
+
+  // A student with attendance and the teacher who ran the sessions can both be deleted.
+  const marked = db.prepare('SELECT student_id AS id FROM attendance LIMIT 1').get();
+  const prof = (await users()).find((u) => u.login_id === 'prof');
+  const r = await admin('POST', '/api/admin/users/delete', { ids: [amine.id, marked.id, prof.id] });
+  assert.equal(r.status, 200);
+  assert.ok(r.body.deleted >= 2);
+  assert.equal((await teacher('GET', '/api/teacher/classes')).status, 401);
+  assert.ok(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n > 0);
+
+  assert.equal((await admin('PATCH', `/api/admin/classes/${classId}`, { name: 'Amphi B', teacher_id: prof2.id })).status, 200);
+  assert.equal((await admin('PATCH', `/api/admin/classes/${classId}`, { teacher_id: null })).status, 200);
+  assert.equal((await admin('DELETE', `/api/admin/classes/${classId}`)).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0);
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+});
+
 test('only web pages are served, never server files, however the address is written', async () => {
   const c = client();
   assert.equal((await c('GET', '/index.html')).status, 200);
