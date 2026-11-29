@@ -6,7 +6,7 @@ import path from 'node:path';
 
 export function siteRouter(siteDir) {
   const router = express.Router();
-  const files = fs.readdirSync(siteDir).filter((f) => f.endsWith('.html')).concat('shared.js', 'qr-render.js');
+  const files = fs.readdirSync(siteDir).filter((f) => f.endsWith('.html')).concat('shared.js', 'qr-render.js', 'logo.png', 'logo-white.png');
   router.get('/', (req, res) => res.sendFile(path.join(siteDir, 'index.html')));
   for (const f of files) router.get(`/${f}`, (req, res) => res.sendFile(path.join(siteDir, f)));
   router.use('/vendor', express.static(path.join(siteDir, 'vendor'), { dotfiles: 'deny', index: false }));

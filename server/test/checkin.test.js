@@ -231,6 +231,8 @@ test('admin edits, resets and deletes accounts and classes', async () => {
 test('only web pages are served, never server files, however the address is written', async () => {
   const c = client();
   assert.equal((await c('GET', '/index.html')).status, 200);
+  assert.equal((await c('GET', '/logo.png')).status, 200);
+  assert.equal((await c('GET', '/logo-white.png')).status, 200);
   assert.equal((await c('GET', '/vendor/qrcode-generator.js')).status, 200);
   for (const url of ['/server/src/app.js', '/%73erver/src/app.js', '/SERVER/src/app.js', '/vendor/..%2fserver/src/app.js',
     '/server/data/presence.db', '/.env', '/Dockerfile']) {

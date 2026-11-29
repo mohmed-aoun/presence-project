@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UniPrésence — Administration</title>
+<title>HADIR | حاضر - Administration</title>
+<link rel="icon" href="logo.png">
 <style>
 :root {
     --navy: #15396f;
@@ -115,6 +116,9 @@ td select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; fon
     .fields { grid-template-columns: 1fr; }
     .full { grid-column: auto; }
 }
+.brand img { width: 108px; display: block; margin: 0 auto; }
+.brand { text-align: center; }
+@media (max-width: 650px) { .brand img { width: 76px; } }
 .nav button .n { float: right; opacity: .7; font-size: 11px; }
 .small { border: 0; border-radius: 7px; padding: 7px 10px; font-size: 11px; font-weight: bold; background: #edf2fa; color: #365273; margin: 2px 4px 2px 0; }
 .danger { border: 0; border-radius: 8px; padding: 11px 14px; font-size: 12px; font-weight: bold; background: #fdecec; color: #b02a2a; }
@@ -140,7 +144,7 @@ input[type=checkbox] { width: 17px; height: 17px; }
 
 <div class="app">
 <aside class="side">
-    <div class="brand">📚 UniPrésence<small>Faculté des Langues</small></div>
+    <div class="brand"><img src="logo-white.png" alt="حاضر HADIR"><small>Faculté des Langues</small></div>
     <nav class="nav" id="nav">
         <button type="button" data-page="classes">Classes <span class="n" id="nClasses"></span></button>
         <button type="button" data-page="teacher">Professeurs <span class="n" id="nTeacher"></span></button>

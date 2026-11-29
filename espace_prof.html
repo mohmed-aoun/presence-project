@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Espace Professeur</title>
+    <title>HADIR | حاضر - Espace Professeur</title>
+    <link rel="icon" href="logo.png">
 
     <style>
         * {
@@ -295,6 +296,9 @@
         #qrcode svg { max-width: 100%; height: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
         .csv-link { display: inline-block; text-decoration: none; }
         [hidden] { display: none !important; }
+        .brand { display: flex; align-items: center; gap: 16px; }
+        .brand img { height: 58px; }
+        #fullLogo { height: clamp(40px, 9vmin, 110px); }
         td.actions { white-space: normal; min-width: 150px; }
         td .mini { margin: 3px 6px 3px 0; }
         .flag { display: block; color: #b45309; font-size: 12px; font-weight: bold; margin-top: 5px; }
@@ -303,7 +307,7 @@
         .add-form { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
         .add-form input { flex: 1; min-width: 180px; padding: 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 14px; }
         #fullscreen { position: fixed; inset: 0; z-index: 20; background: white; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5vmin; padding: 2vmin; text-align: center; }
-        #fullQr svg { width: min(92vw, 72vh); height: min(92vw, 72vh); display: block; }
+        #fullQr svg { width: min(92vw, 66vh); height: min(92vw, 66vh); display: block; }
         #fullscreen h2 { margin: 0; font-size: clamp(18px, 3.5vmin, 40px); }
         #fullInfo { font-size: clamp(18px, 4vmin, 46px); font-weight: bold; color: #123b70; }
     </style>
@@ -312,7 +316,7 @@
 <body>
 
 <header>
-    <h1>🎓 Espace Professeur</h1>
+    <h1 class="brand"><img src="logo-white.png" alt="حاضر HADIR">Espace Professeur</h1>
     <div class="who">
         <span id="teacherName">Gestion des présences</span>
         <button id="logoutBtn" type="button">Déconnexion</button>
@@ -448,6 +452,7 @@
 </main>
 
 <div id="fullscreen" hidden>
+    <img id="fullLogo" src="logo.png" alt="حاضر HADIR">
     <h2 id="fullClass"></h2>
     <div id="fullQr"></div>
     <div id="fullInfo"></div>
