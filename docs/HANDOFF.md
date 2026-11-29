@@ -15,7 +15,7 @@ Read this first when resuming work.
 - Azure VM set up, site confirmed reachable from outside.
 
 ## Checked
-31 server tests pass; GitHub CI passed for commit 47f73cf (before the logo); browser run of admin, professor and student flow with no errors; 300 simultaneous check-ins in about 9 s on the development machine (not on the VM).
+31 server tests pass; GitHub CI passed for commit 88c1613 (includes the logo); browser run of admin, professor and student flow with no errors; 300 simultaneous check-ins in about 9 s on the development machine (not on the VM).
 
 ## To do before the demo
 1. Update the server so it has the new admin page (commands in `docs/DEMO.md`), unless already done.
