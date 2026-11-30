@@ -16,7 +16,7 @@ There are three roles, each with its own space:
 |------|--------------|
 | **Admin** | Creates teacher and student accounts, creates classes, assigns a teacher to each class, and enrolls students by pasting a class list (e.g. copied from Excel). Generated passwords are shown once, with copy and CSV download. |
 | **Teacher** | Sees their own classes, starts an attendance session, displays the rotating QR code, watches students check in live, adds anyone manually (e.g. dead phone), closes the session, and exports attendance to CSV/Excel. |
-| **Student** | Logs in, scans the teacher's QR code with their phone camera, and views their own attendance history. |
+| **Student** | Scans the teacher's QR code with the phone's normal camera app (it opens the site), types a few letters of their name, picks it from the class list and is marked present. No account is needed to check in; a password is optional and lets the phone recognise them next time. |
 
 ### The attendance flow
 
@@ -36,6 +36,9 @@ Admin                 Teacher                          Student
   │                      │ close session / export CSV     │ → marked present
 ```
 
+### Student check-in (no matricule needed)
+The QR code is a link to `c.html`. Lists can be **names only**: students find themselves by typing part of their name (order, accents and small typos do not matter; only names of the scanned class are ever suggested, and only after 3 letters). Right after checking in, the student can choose a password: with one, their phone is remembered for 14 days and the next check-in is a single tap, and nobody else can check in under that name without the password. Without one, they simply pick their name again each time. A professor can reset a student's access, add someone missing from the list, and sees a ⚠ when one phone checked in several students.
+
 ### Anti-cheating design
 
 The QR code does not contain a fixed link. It contains a **signed, short-lived token**:
@@ -44,6 +47,7 @@ The QR code does not contain a fixed link. It contains a **signed, short-lived t
 - The token holds the session id and a time slot, signed with HMAC-SHA256 using that secret. It can't be forged without the secret.
 - The slot changes every `QR_WINDOW_SECONDS` (default 25 s), so a screenshot forwarded on WhatsApp stops working within seconds. One previous slot is also accepted, so a scan right at the switch still works.
 - On every scan the server also checks that the session is still open and within its time range, and that the student is **enrolled in that class**.
+- Opening the link turns a fresh QR token into a 15-minute ticket, so typing a name never has to beat the rotation; a link forwarded later is already stale.
 - A database `UNIQUE (session_id, student_id)` constraint makes double attendance impossible; scanning twice just answers `already_recorded`.
 - Teachers can only access sessions of classes assigned to them.
 
@@ -64,7 +68,8 @@ presence-project/
 ├── index.html              Login page (matricule / username + password, redirects by role)
 ├── admin.html              Admin space: classes, users, teacher assignment, class lists
 ├── espace_prof.html        Teacher space: start a session, rotating QR, live list, manual marking, CSV export
-├── espace_etudiant.html    Student space: camera QR scanner, attendance history
+├── c.html                  Check-in page opened by the QR code (find my name, optional password)
+├── espace_etudiant.html    Student space: attendance history (and an in-page scanner)
 ├── shared.js               Shared helpers: API calls, role guard, French error messages
 ├── qr-render.js            renderQr(): draws the QR code as SVG (no canvas)
 ├── vendor/                 Bundled third-party code (qrcode-generator, MIT)
@@ -178,8 +183,9 @@ All endpoints speak JSON and authenticate with the login cookie. Errors look lik
 | POST | `/api/admin/classes` | Create a class (`name`, optional `teacher_id`). |
 | GET | `/api/admin/classes` | List classes with teacher name and student count. |
 | PUT | `/api/admin/classes/:id/teacher` | Assign a teacher (`teacher_id`). |
-| POST | `/api/admin/classes/:id/students` | Paste a class list `{ students: [{ login_id, full_name }] }`. Unknown students get an account with a random password (returned once); known ones are just enrolled. All-or-nothing. |
+| POST | `/api/admin/classes/:id/students` | Paste a class list: `{ students: [{ full_name }] }` (names only; no password, they check in by name) and/or `{ login_id, full_name }` (matricule; a random password is returned once). Known names are just enrolled; duplicates are ignored; near-identical names are reported. |
 | GET | `/api/admin/classes/:id/students` | List enrolled students. |
+| DELETE | `/api/admin/classes/:id/students/:sid` | Remove a student from a class. |
 
 ### Teacher
 | Method | Endpoint | Description |
@@ -190,11 +196,21 @@ All endpoints speak JSON and authenticate with the login cookie. Errors look lik
 | GET | `/api/teacher/sessions/:id/attendance` | Live list: who is present, counts, whether the session is open. |
 | POST | `/api/teacher/sessions/:id/manual` | Mark an enrolled student present manually (`student_id`). |
 | POST | `/api/teacher/sessions/:id/close` | Close the session. |
+| POST | `/api/teacher/sessions/:id/guest` | `{ full_name }`: add a student missing from the list to the class and mark them present. |
+| POST | `/api/teacher/classes/:id/students/:sid/reset` | Forgotten password: the student checks in by name again. |
 | GET | `/api/teacher/classes/:id/export.csv` | Attendance sheet: one row per student, one column per session (P/A) plus total. Opens in Excel. |
+
+### Check-in (public, used by `c.html`)
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/checkin/open` | `{ token }` from the QR link. Returns a 15-minute `ticket`, the class name, and `me` if this phone is a remembered student. |
+| POST | `/api/checkin/suggest` | `{ ticket, q }`. Up to 6 names of that class matching what was typed (min. 3 letters). |
+| POST | `/api/checkin/confirm` | `{ ticket, student_id, password? }`. Marks present. A name with a password needs it unless this phone is already recognised. |
 
 ### Student
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| POST | `/api/student/password` | `{ password }` (min. 6) to choose a password, or `{ password, current_password }` to change it. |
 | POST | `/api/student/scan` | Body `{ token }` from the QR code. Returns `recorded` or `already_recorded`. Fails with `invalid_token`, `invalid_or_expired_token`, `session_closed`, or `not_enrolled`. |
 | GET | `/api/student/history` | The student's attendance across all their sessions. |
 

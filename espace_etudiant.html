@@ -386,7 +386,12 @@ async function loadProfile() {
     const me = await App.requireRole("student");
     document.getElementById("fullName").textContent = me.full_name;
     document.getElementById("firstName").textContent = me.full_name.split(" ")[0];
-    document.getElementById("loginId").textContent = me.login_id;
+    // Students known only by name have an internal id (S-XXXXXXXX): no matricule to show.
+    if (/^S-[0-9A-F]{8}$/.test(me.login_id)) {
+        document.getElementById("loginId").closest(".info").style.display = "none";
+    } else {
+        document.getElementById("loginId").textContent = me.login_id;
+    }
 }
 
 async function loadHistory() {
@@ -476,6 +481,13 @@ async function onScanSuccess(decodedText) {
     busy = true;
 
     await stopScanner();
+
+    // The QR code is a link to the check-in page: follow it.
+    if (/^https?:\/\//i.test(decodedText)) {
+        location.href = decodedText;
+        busy = false;
+        return;
+    }
     showResult("Vérification en cours…", "success");
 
     try {

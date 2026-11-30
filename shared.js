@@ -22,6 +22,12 @@
     invalid_or_expired_token: 'QR Code expiré ou invalide. Scannez le code actuellement affiché.',
     not_enrolled: "Vous n'êtes pas inscrit à ce cours.",
     bad_list: 'Liste invalide.',
+    too_many_attempts: 'Trop de tentatives. Réessayez dans quelques minutes.',
+    too_many_requests: 'Trop de requêtes. Réessayez dans un instant.',
+    password_required: 'Mot de passe requis.',
+    bad_password: 'Mot de passe incorrect.',
+    weak_password: 'Mot de passe trop court (6 caractères minimum).',
+    invalid_ticket: 'Votre scan a expiré. Scannez à nouveau le QR Code.',
     server_error: 'Erreur du serveur. Réessayez plus tard.',
     network: 'Impossible de joindre le serveur.',
   };

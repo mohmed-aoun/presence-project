@@ -294,6 +294,12 @@
         .method { color: #64748b; font-size: 11px; }
         #qrcode svg { max-width: 100%; height: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
         .csv-link { display: inline-block; text-decoration: none; }
+        .warn { color: #b45309; font-size: 11px; font-weight: bold; }
+        .guest { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+        .guest input { flex: 1; min-width: 180px; padding: 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 14px; }
+        #overlay { display: none; position: fixed; inset: 0; background: #fff; z-index: 50; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 12px; cursor: pointer; }
+        #overlay.open { display: flex; }
+        #bigInfo { font-size: 34px; font-weight: bold; color: #123b70; }
     </style>
 </head>
 
@@ -353,6 +359,10 @@
 
                 <div id="qrcode"></div>
 
+                <button class="secondary full" id="fullBtn" type="button" disabled>
+                    ⛶ Afficher en plein écran (amphi)
+                </button>
+
                 <div id="timer" class="timer">--:--</div>
 
                 <p id="sessionMessage" class="small-text" style="text-align:center">
@@ -364,9 +374,10 @@
                 </button>
 
                 <p class="notice" style="margin-top:18px">
-                    Le QR Code change toutes les quelques secondes : une capture
-                    d'écran partagée ne fonctionne plus. Les étudiants doivent
-                    scanner le code affiché à l'écran.
+                    Les étudiants scannent ce QR Code avec l'appareil photo de leur
+                    téléphone : le site s'ouvre et ils choisissent leur nom. Le code
+                    change toutes les quelques secondes : une capture d'écran
+                    partagée ne fonctionne plus.
                 </p>
             </div>
         </section>
@@ -404,6 +415,11 @@
                     </table>
                 </div>
 
+                <div class="guest">
+                    <input id="guestName" type="text" placeholder="Étudiant absent de la liste ? Tapez son nom et prénom">
+                    <button class="secondary" id="guestBtn" type="button" disabled>Ajouter et marquer présent</button>
+                </div>
+
                 <div class="excel-container">
                     <button class="excel-button" id="exportBtn" type="button">
                         📥 Télécharger le tableau (Excel / CSV)
@@ -417,6 +433,12 @@
 
     </div>
 </main>
+
+<div id="overlay" onclick="closeOverlay()">
+    <div id="bigqr"></div>
+    <div id="bigInfo"></div>
+    <div class="small-text">Scannez avec l'appareil photo de votre téléphone · touchez l'écran pour fermer</div>
+</div>
 
 <script src="vendor/qrcode-generator.js"></script>
 <script src="qr-render.js"></script>
@@ -432,6 +454,7 @@
     let qrTimer = null;
     let pollTimer = null;
     let tickTimer = null;
+    let lastUrl = "";
 
     // ---------- helpers ----------
     function saveSession() {
@@ -458,7 +481,29 @@
         $("qrcode").innerHTML = "";
     }
 
+    // The QR code is a link to the check-in page, so the phone's camera app opens it directly.
+    function bigSize() { return Math.floor(Math.min(window.innerWidth, window.innerHeight * 0.72) * 0.96); }
+    function drawQr(token) {
+        lastUrl = location.origin + "/c.html#" + token;
+        renderQr($("qrcode"), lastUrl, 240);
+        if ($("overlay").classList.contains("open")) renderQr($("bigqr"), lastUrl, bigSize());
+    }
+    function openOverlay() {
+        if (!lastUrl) return;
+        $("overlay").classList.add("open");
+        renderQr($("bigqr"), lastUrl, bigSize());
+        updateOverlay();
+    }
+    function closeOverlay() { $("overlay").classList.remove("open"); }
+    function updateOverlay() {
+        if (!$("overlay").classList.contains("open")) return;
+        $("bigInfo").textContent = students.filter((x) => x.present).length + " / " + students.length +
+            " présents · " + $("timer").textContent;
+    }
+
     function setControls() {
+        $("fullBtn").disabled = !sessionOpen;
+        $("guestBtn").disabled = !session;
         $("startBtn").disabled = sessionOpen || classes.length === 0;
         $("endBtn").disabled = !sessionOpen;
         $("classSelect").disabled = sessionOpen;
@@ -507,18 +552,26 @@
         tbody.innerHTML = list.map((s) => {
             const cls = s.present ? "present" : "absent";
             const label = s.present ? "Présent" : "Absent";
-            const method = s.present && s.method === "manual" ? ' <span class="method">(manuel)</span>' : "";
-            const action = s.present
+            const flags =
+                (s.present && s.method === "manual" ? ' <span class="method">(manuel)</span>' : "") +
+                (s.pw_set ? ' <span class="method" title="Mot de passe choisi">🔒</span>' : "") +
+                (s.shared_phone ? ' <span class="warn" title="Plusieurs étudiants pointés depuis le même téléphone">⚠ même téléphone</span>' : "");
+            let action = s.present
                 ? ""
                 : '<button class="secondary mini" data-manual="' + s.student_id + '">Marquer présent</button>';
+            if (s.pw_set) {
+                action += ' <button class="secondary mini" data-reset="' + s.student_id + '" title="Mot de passe oublié">Réinit. accès</button>';
+            }
+            const id = /^S-[0-9A-F]{8}$/.test(s.login_id) ? "—" : s.login_id;
             return "<tr>" +
                 "<td>" + App.esc(s.full_name) + "</td>" +
-                "<td>" + App.esc(s.login_id) + "</td>" +
-                '<td><span class="status ' + cls + '">' + label + "</span>" + method + "</td>" +
+                "<td>" + App.esc(id) + "</td>" +
+                '<td><span class="status ' + cls + '">' + label + "</span>" + flags + "</td>" +
                 "<td>" + App.esc(App.fmtTime(s.scanned_at)) + "</td>" +
                 "<td>" + action + "</td></tr>";
         }).join("");
         updateStats();
+        updateOverlay();
     }
 
     // ---------- talking to the server ----------
@@ -541,7 +594,7 @@
         if (!session || !sessionOpen) return;
         try {
             const r = await App.api("GET", "/api/teacher/sessions/" + session.id + "/qr");
-            renderQr($("qrcode"), r.token, 240);
+            drawQr(r.token);
             // Fetch the next code just after the current one stops being the newest.
             qrTimer = setTimeout(refreshQr, Math.max(1, r.refresh_in) * 1000 + 300);
         } catch (err) {
@@ -560,6 +613,7 @@
         const m = String(Math.floor(remaining / 60)).padStart(2, "0");
         const s = String(remaining % 60).padStart(2, "0");
         $("timer").textContent = m + ":" + s;
+        updateOverlay();
         if (remaining <= 0) {
             finishUi("La durée de la séance est écoulée.");
             poll();
@@ -585,6 +639,8 @@
         sessionOpen = false;
         stopTimers();
         clearQr();
+        lastUrl = "";
+        closeOverlay();
         $("timer").textContent = "00:00";
         setMessage(message);
         setControls();
@@ -646,11 +702,32 @@
     $("classSelect").addEventListener("change", () => {
         session = null; students = []; saveSession();
         clearQr(); $("timer").textContent = "--:--"; setMessage("Aucune séance active");
-        renderTable();
+        renderTable(); setControls();
     });
-    $("studentTable").addEventListener("click", (e) => {
+    $("studentTable").addEventListener("click", async (e) => {
         const b = e.target.closest("[data-manual]");
         if (b) markManual(Number(b.dataset.manual));
+        const r = e.target.closest("[data-reset]");
+        if (r && session) {
+            if (!confirm("Réinitialiser l'accès de cet étudiant ? Il devra se pointer à nouveau en choisissant son nom.")) return;
+            try {
+                await App.api("POST", "/api/teacher/classes/" + session.classId + "/students/" + r.dataset.reset + "/reset");
+                poll();
+            } catch (err) { alert(err.message); }
+        }
+    });
+    $("fullBtn").addEventListener("click", openOverlay);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOverlay(); });
+    $("guestBtn").addEventListener("click", async () => {
+        const name = $("guestName").value.trim();
+        if (name.length < 3 || !session) return;
+        $("guestBtn").disabled = true;
+        try {
+            await App.api("POST", "/api/teacher/sessions/" + session.id + "/guest", { full_name: name });
+            $("guestName").value = "";
+            poll();
+        } catch (err) { alert(err.message); }
+        setControls();
     });
     document.querySelectorAll("[data-filter]").forEach((b) => {
         b.addEventListener("click", () => {

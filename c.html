@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointer ma présence</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, sans-serif; background: #f4f7fc; color: #1e293b; min-height: 100vh; }
+header { background: #123b70; color: white; padding: 16px 20px; font-weight: bold; font-size: 17px; }
+main { max-width: 460px; margin: 0 auto; padding: 20px 16px 40px; }
+.card { background: white; border-radius: 16px; padding: 22px 20px; box-shadow: 0 5px 25px #123b7014; }
+h1 { font-size: 21px; margin: 0 0 6px; color: #123b70; }
+.sub { color: #64748b; font-size: 14px; line-height: 1.5; margin: 0 0 18px; }
+label { display: block; font-weight: bold; font-size: 14px; margin-bottom: 8px; }
+input { width: 100%; padding: 15px 14px; border: 2px solid #cbd5e1; border-radius: 10px; font-size: 17px; }
+input:focus { outline: none; border-color: #2563eb; }
+button { width: 100%; border: 0; border-radius: 10px; padding: 15px; font-size: 16px; font-weight: bold; cursor: pointer; background: #2563eb; color: white; margin-top: 12px; }
+button.secondary { background: #e2e8f0; color: #1e293b; }
+button.link { background: none; color: #2563eb; font-weight: normal; padding: 10px; margin-top: 4px; font-size: 14px; }
+button:disabled { opacity: .5; }
+.results { margin-top: 10px; }
+.results button { background: white; color: #1e293b; border: 2px solid #e2e8f0; text-align: left; margin-top: 8px; font-weight: normal; font-size: 17px; display: flex; justify-content: space-between; gap: 8px; }
+.results button:active { border-color: #2563eb; }
+.lock { color: #64748b; font-size: 14px; }
+.msg { margin-top: 14px; font-size: 14px; line-height: 1.5; color: #64748b; }
+.err { color: #b91c1c; }
+.ok { text-align: center; }
+.ok .tick { font-size: 56px; line-height: 1; }
+.ok h1 { margin-top: 8px; }
+.box { background: #eff6ff; border-radius: 12px; padding: 16px; margin-top: 18px; text-align: left; }
+.box p { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: #1e3a8a; }
+.who { font-size: 20px; font-weight: bold; margin: 8px 0 18px; }
+a.btn { display: block; text-align: center; text-decoration: none; background: #e2e8f0; color: #1e293b; border-radius: 10px; padding: 15px; font-weight: bold; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>🎓 Pointer ma présence</header>
+<main><div class="card" id="app"><p class="sub">Chargement…</p></div></main>
+
+<script src="shared.js"></script>
+<script>
+(function () {
+    const app = document.getElementById("app");
+    const esc = App.esc;
+    let ticket = null;
+    let className = "";
+    let me = null;
+    let seq = 0;
+
+    function view(html) { app.innerHTML = html; }
+    function $(id) { return document.getElementById(id); }
+
+    function errorText(err) {
+        const map = {
+            invalid_or_expired_token: "Ce QR Code a expiré : il change toutes les quelques secondes. Scannez à nouveau l'écran de votre professeur.",
+            invalid_token: "Ce QR Code n'est pas valide. Scannez celui affiché par votre professeur.",
+            session_closed: "La séance est terminée. Demandez à votre professeur de vous marquer présent.",
+            invalid_ticket: "Votre scan a expiré. Scannez à nouveau le QR Code.",
+            too_many_attempts: "Trop d'essais. Réessayez dans quelques minutes ou demandez à votre professeur de réinitialiser votre accès.",
+            network: "Pas de connexion au serveur. Vérifiez votre connexion et réessayez."
+        };
+        return map[err.code] || err.message || "Une erreur est survenue.";
+    }
+
+    function showError(err, canRetry) {
+        view('<h1>Oups</h1><p class="sub err">' + esc(errorText(err)) + "</p>" +
+            (canRetry ? '<button id="retry">Réessayer</button>' : ""));
+        if (canRetry) $("retry").onclick = start;
+    }
+
+    // ---------- 1. arrive from the QR ----------
+    async function start() {
+        view('<p class="sub">Chargement…</p>');
+        const token = location.hash.replace(/^#/, "");
+        try {
+            if (token) {
+                const r = await App.api("POST", "/api/checkin/open", { token: token });
+                ticket = r.ticket; className = r.class_name; me = r.me;
+                try { sessionStorage.setItem("checkin", JSON.stringify({ ticket: ticket, className: className })); } catch (e) {}
+                history.replaceState(null, "", location.pathname); // the link no longer carries the code
+            } else {
+                const saved = JSON.parse(sessionStorage.getItem("checkin") || "null");
+                if (!saved) {
+                    view("<h1>Pointer ma présence</h1><p class=\"sub\">Pour pointer, scannez le QR Code affiché par votre professeur avec l'appareil photo de votre téléphone.</p>" +
+                        '<a class="btn" href="index.html">Espace enseignant / administrateur</a>');
+                    return;
+                }
+                ticket = saved.ticket; className = saved.className; me = null;
+            }
+        } catch (err) {
+            return showError(err, err.code === "network");
+        }
+        me ? showMe() : showSearch();
+    }
+
+    // ---------- recognised phone: one tap ----------
+    function showMe() {
+        view("<h1>" + esc(className) + '</h1><p class="sub">Séance en cours</p>' +
+            '<div class="who">' + esc(me.name) + "</div>" +
+            '<button id="yes">✅ Je suis présent</button>' +
+            '<button class="link" id="notme">Ce n\'est pas moi</button>');
+        $("yes").onclick = function () { confirm(me.id, me.name, null, this); };
+        $("notme").onclick = showSearch;
+    }
+
+    // ---------- 2. find my name ----------
+    function showSearch() {
+        view("<h1>" + esc(className) + '</h1><p class="sub">Tapez quelques lettres de votre nom, puis choisissez-vous dans la liste.</p>' +
+            '<label for="q">Votre nom</label>' +
+            '<input id="q" type="text" autocomplete="off" autocapitalize="words" placeholder="Ex. Amine Benali">' +
+            '<div class="results" id="results"></div>' +
+            '<p class="msg" id="hint">Nom et prénom, dans n\'importe quel ordre.</p>');
+        const q = $("q");
+        let timer = null;
+        q.addEventListener("input", function () {
+            clearTimeout(timer);
+            // Old suggestions must not be tappable while new ones are on their way.
+            $("results").style.opacity = "0.35";
+            $("results").style.pointerEvents = "none";
+            timer = setTimeout(search, 250);
+        });
+        q.focus();
+    }
+
+    async function search() {
+        const text = $("q").value.trim();
+        const my = ++seq;
+        const ready = function () { $("results").style.opacity = ""; $("results").style.pointerEvents = ""; };
+        if (text.replace(/\s/g, "").length < 3) {
+            $("results").innerHTML = "";
+            $("hint").textContent = "Nom et prénom, dans n'importe quel ordre.";
+            ready();
+            return;
+        }
+        try {
+            const list = await App.api("POST", "/api/checkin/suggest", { ticket: ticket, q: text });
+            if (my !== seq) return; // an older answer arrived late
+            ready();
+            $("results").innerHTML = list.map(function (p, i) {
+                return '<button data-i="' + i + '"><span>' + esc(p.name) + "</span>" +
+                    (p.protected ? '<span class="lock">🔒</span>' : "") + "</button>";
+            }).join("");
+            $("hint").textContent = list.length
+                ? ""
+                : "Aucun nom trouvé. Vérifiez l'orthographe, ou dites-le à votre professeur : il peut vous ajouter.";
+            $("results").querySelectorAll("button").forEach(function (b) {
+                b.onclick = function () { const p = list[Number(b.dataset.i)]; showConfirm(p); };
+            });
+        } catch (err) {
+            ready();
+            if (err.code === "invalid_ticket" || err.code === "session_closed") return showError(err, false);
+            $("hint").textContent = errorText(err);
+        }
+    }
+
+    // ---------- 3. confirm ----------
+    function showConfirm(p) {
+        view('<p class="sub">Vous êtes :</p><div class="who">' + esc(p.name) + "</div>" +
+            '<button id="yes">✅ Oui, je suis présent</button>' +
+            '<button class="secondary" id="no">Non, retour</button>');
+        $("yes").onclick = function () { confirm(p.id, p.name, null, this); };
+        $("no").onclick = showSearch;
+    }
+
+    function askPassword(id, name, wrong) {
+        view('<p class="sub">Ce nom est protégé par un mot de passe.</p><div class="who">' + esc(name) + "</div>" +
+            '<label for="pw">Mot de passe</label>' +
+            '<input id="pw" type="password" autocomplete="current-password">' +
+            (wrong ? '<p class="msg err">Mot de passe incorrect.</p>' : "") +
+            '<button id="go">Valider ma présence</button>' +
+            '<button class="link" id="back">Ce n\'est pas moi</button>' +
+            '<p class="msg">Mot de passe oublié ? Demandez à votre professeur de réinitialiser votre accès.</p>');
+        $("pw").focus();
+        const go = function () { confirm(id, name, $("pw").value, $("go")); };
+        $("go").onclick = go;
+        $("pw").addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+        $("back").onclick = showSearch;
+    }
+
+    async function confirm(id, name, password, button) {
+        if (button) button.disabled = true;
+        try {
+            const r = await App.api("POST", "/api/checkin/confirm", { ticket: ticket, student_id: id, password: password || undefined });
+            showDone(r);
+        } catch (err) {
+            if (button) button.disabled = false;
+            if (err.code === "password_required") return askPassword(id, name, false);
+            if (err.code === "bad_password") return askPassword(id, name, true);
+            showError(err, err.code === "network");
+        }
+    }
+
+    // ---------- 4. done, and the optional password ----------
+    function showDone(r) {
+        const again = r.status === "already_recorded";
+        let html = '<div class="ok"><div class="tick">✅</div><h1>' + (again ? "Déjà enregistré" : "Présence enregistrée") + "</h1>" +
+            '<p class="sub">' + esc(r.name) + "<br>" + esc(r.class_name) + "</p></div>";
+        if (r.pw_set) {
+            html += '<a class="btn" href="espace_etudiant.html">Voir mon historique</a>';
+            view(html);
+            return;
+        }
+        html += '<div class="box"><p><b>Garder mon accès ?</b><br>Créez un mot de passe : la prochaine fois, ce téléphone vous reconnaîtra et vous n\'aurez qu\'un bouton à toucher. ' +
+            "Sans mot de passe, vous devrez retrouver votre nom à chaque séance.</p>" +
+            '<input id="np" type="password" autocomplete="new-password" placeholder="Mot de passe (min. 6)">' +
+            '<button id="save">Enregistrer le mot de passe</button>' +
+            '<button class="link" id="later">Plus tard</button>' +
+            '<p class="msg err" id="npmsg"></p></div>';
+        view(html);
+        $("later").onclick = function () {
+            view('<div class="ok"><div class="tick">✅</div><h1>C\'est noté</h1><p class="sub">Votre présence est enregistrée. Vous pouvez fermer cette page.</p></div>');
+        };
+        $("save").onclick = async function () {
+            const pw = $("np").value;
+            if (pw.length < 6) { $("npmsg").textContent = "6 caractères minimum."; return; }
+            $("save").disabled = true;
+            try {
+                await App.api("POST", "/api/student/password", { password: pw });
+                view('<div class="ok"><div class="tick">🔒</div><h1>Mot de passe enregistré</h1>' +
+                    '<p class="sub">La prochaine fois, ce téléphone vous reconnaîtra. Retenez bien votre mot de passe : il sert aussi si vous changez de téléphone.</p></div>' +
+                    '<a class="btn" href="espace_etudiant.html">Voir mon historique</a>');
+            } catch (err) {
+                $("save").disabled = false;
+                $("npmsg").textContent = errorText(err);
+            }
+        };
+    }
+
+    // Scanning a new QR code in the same tab only changes the part after "#": the browser does not reload.
+    window.addEventListener("hashchange", function () { if (location.hash.length > 1) start(); });
+
+    start();
+})();
+</script>
+</body>
+</html>

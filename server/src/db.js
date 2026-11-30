@@ -7,6 +7,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { nameKey } from './names.js';
 
 const MIGRATIONS = [
   // 1: initial schema
@@ -54,6 +55,19 @@ const MIGRATIONS = [
       UNIQUE (session_id, student_id)
     );
   `),
+  // 2: students can exist with only a name (no password yet) and set a password later;
+  //    attendance remembers which phone checked in.
+  (db) => {
+    db.exec(`
+      ALTER TABLE users ADD COLUMN pw_set INTEGER NOT NULL DEFAULT 1;   -- 0 = no password chosen yet
+      ALTER TABLE users ADD COLUMN name_key TEXT;                        -- normalised name, to recognise the same person
+      ALTER TABLE users ADD COLUMN matricule TEXT;                       -- optional, filled when the administration provides it
+      ALTER TABLE attendance ADD COLUMN device_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_users_name_key ON users(name_key);
+    `);
+    const set = db.prepare('UPDATE users SET name_key = ? WHERE id = ?');
+    for (const u of db.prepare('SELECT id, full_name FROM users').all()) set.run(nameKey(u.full_name), u.id);
+  },
   // Add the next change here, e.g.:
   // (db) => db.exec(`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'cours'`),
 ];

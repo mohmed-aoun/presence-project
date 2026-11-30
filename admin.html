@@ -82,6 +82,7 @@ td select { padding: 7px; border: 1px solid var(--line); border-radius: 7px; fon
 .alert { background: #fff8e6; border: 1px solid #f0d58a; color: #7a5600; padding: 11px; border-radius: 8px; font-size: 12px; line-height: 1.5; margin-bottom: 14px; }
 .error { color: #b83232; font-size: 12px; margin-top: 12px; min-height: 16px; }
 .mono { font-family: monospace; }
+.x { border: 0; background: #fff0f0; color: #b83232; border-radius: 6px; padding: 3px 9px; font-size: 12px; }
 .listbox { max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; }
 .listbox div { padding: 8px 12px; border-bottom: 1px solid #edf1f6; font-size: 12px; display: flex; justify-content: space-between; }
 .listbox div:last-child { border: 0; }
@@ -400,6 +401,22 @@ $("classTable").addEventListener("click", (e) => {
     if (b) openStudents(Number(b.dataset.students));
 });
 
+function showSummary(r) {
+    const rows = (arr) => arr.map((x) => "<div><span>" + esc(x) + "</span></div>").join("");
+    let html = "<h2>Liste enregistrée</h2><p>" + r.enrolled + " étudiant(s) inscrit(s) : " + r.created_names.length +
+        " nouveau(x), " + r.existing_names.length + " déjà connu(s). Total de la classe : " + r.total + ".</p>";
+    if (r.duplicates.length) {
+        html += '<div class="alert">Noms en double ignorés :<div class="listbox">' + rows(r.duplicates) + "</div></div>";
+    }
+    if (r.similar.length) {
+        html += '<div class="alert">⚠️ Noms très proches (peut-être la même personne écrite deux fois). Vérifiez, et retirez le doublon avec ✕ si besoin :' +
+            '<div class="listbox">' + r.similar.map((p) => "<div><span>" + esc(p[0]) + "</span><span>" + esc(p[1]) + "</span></div>").join("") + "</div></div>";
+    }
+    html += '<div class="actions"><button class="primary" id="sumOk">OK</button></div>';
+    openModal(html);
+    $("sumOk").onclick = closeModal;
+}
+
 async function openStudents(classId) {
     const cls = classes.find((c) => c.id === classId);
     let list = [];
@@ -408,29 +425,40 @@ async function openStudents(classId) {
     } catch (err) { notify(err.message); return; }
 
     const items = list.map((s) =>
-        "<div><span>" + esc(s.full_name) + '</span><span class="mono">' + esc(s.login_id) + "</span></div>").join("")
+        "<div><span>" + esc(s.full_name) + (s.pw_set ? " 🔒" : "") + "</span><span>" +
+        (/^S-[0-9A-F]{8}$/.test(s.login_id) ? "" : '<span class="mono">' + esc(s.login_id) + "</span> ") +
+        '<button class="x" data-rm="' + s.id + '" title="Retirer de la classe">✕</button></span></div>').join("")
         || '<div class="empty">Aucun étudiant inscrit.</div>';
 
     openModal(
         "<h2>" + esc(cls ? cls.name : "Classe") + " — étudiants (" + list.length + ")</h2>" +
         '<div class="listbox">' + items + "</div>" +
         '<form id="listForm"><div class="field"><label for="l_text">Coller une liste d\'étudiants</label>' +
-        '<textarea id="l_text" placeholder="ETU011;Nom Prénom&#10;ETU012;Nom Prénom&#10;ETU003"></textarea></div>' +
-        '<p class="hint">Une ligne par étudiant : <b>matricule;nom</b> (séparateur : point-virgule, virgule ou tabulation, donc un copier-coller depuis Excel fonctionne). ' +
-        "Le nom n'est nécessaire que pour un nouvel étudiant : un compte est alors créé avec un mot de passe aléatoire. " +
-        "Un étudiant déjà existant est simplement inscrit à la classe. Si une ligne est invalide, aucune n'est enregistrée.</p>" +
+        '<textarea id="l_text" placeholder="Amine Benali&#10;Sara Mansouri&#10;Yacine Merabet"></textarea></div>' +
+        '<p class="hint">Une ligne par étudiant : le <b>nom et prénom</b> suffit (copier-coller depuis Excel ou Word). ' +
+        "Les étudiants se reconnaissent eux-mêmes en tapant leur nom lors du pointage. " +
+        "Si vous avez aussi leur matricule : <b>matricule;nom</b> (un compte avec mot de passe est alors créé). " +
+        "Un nom déjà connu est simplement inscrit à cette classe.</p>" +
         '<div class="error" id="l_err"></div>' +
         '<div class="actions"><button type="button" class="secondary" id="l_close">Fermer</button><button type="submit" class="primary">Inscrire</button></div></form>'
     );
     $("l_close").onclick = closeModal;
+    $("modal").querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
+        if (!confirm("Retirer cet étudiant de la classe ?")) return;
+        try {
+            await App.api("DELETE", "/api/admin/classes/" + classId + "/students/" + b.dataset.rm);
+            await loadAll();
+            openStudents(classId);
+        } catch (err) { notify(err.message); }
+    }));
     $("listForm").onsubmit = async (e) => {
         e.preventDefault();
         const students = [];
         for (const raw of $("l_text").value.split(/\r?\n/)) {
             const line = raw.trim();
             if (!line) continue;
-            const m = line.match(/^([^\t;,]+?)\s*[\t;,]\s*(.+)$/);
-            students.push(m ? { login_id: m[1].trim(), full_name: m[2].trim() } : { login_id: line });
+            const m = line.match(/^([^\t;]+?)\s*[\t;]\s*(.+)$/);   // matricule;name  (a comma is part of a name)
+            students.push(m ? { login_id: m[1].trim(), full_name: m[2].trim() } : { full_name: line });
         }
         if (students.length === 0) { $("l_err").textContent = "La liste est vide."; return; }
         try {
@@ -439,8 +467,7 @@ async function openStudents(classId) {
             if (r.created.length) {
                 showCredentials(r.enrolled + " étudiant(s) inscrit(s) — " + r.created.length + " nouveau(x) compte(s)", r.created);
             } else {
-                closeModal();
-                notify(r.enrolled + " étudiant(s) inscrit(s).");
+                showSummary(r);
             }
         } catch (err) {
             $("l_err").textContent = err.detail ? err.message + " (" + err.detail + ")" : err.message;

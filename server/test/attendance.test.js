@@ -9,15 +9,18 @@ let db, server, base;
 
 // A tiny "browser": remembers the login cookie between calls.
 function client() {
-  let cookie = '';
+  const jar = new Map(); // like a browser: keeps every cookie the server sets
   return async (method, path, body) => {
     const res = await fetch(base + path, {
       method,
-      headers: { 'Content-Type': 'application/json', cookie },
+      headers: { 'Content-Type': 'application/json', cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const set = res.headers.get('set-cookie');
-    if (set) cookie = set.split(';')[0];
+    for (const c of res.headers.getSetCookie()) {
+      const [kv] = c.split(';');
+      const i = kv.indexOf('=');
+      jar.set(kv.slice(0, i), kv.slice(i + 1));
+    }
     const type = res.headers.get('content-type') || '';
     if (type.includes('json')) return { status: res.status, body: await res.json() };
     const raw = Buffer.from(await res.arrayBuffer()); // raw bytes, so we can see the BOM (text() hides it)
