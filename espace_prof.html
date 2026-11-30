@@ -354,16 +354,6 @@
                 <label for="classSelect">Classe</label>
                 <select id="classSelect"></select>
 
-                <label for="duration">Durée de la séance</label>
-                <select id="duration">
-                    <option value="5">5 minutes</option>
-                    <option value="10">10 minutes</option>
-                    <option value="15" selected>15 minutes</option>
-                    <option value="30">30 minutes</option>
-                    <option value="60">1 heure</option>
-                    <option value="90">1 h 30</option>
-                </select>
-
                 <button class="primary full" id="startBtn" type="button">
                     Démarrer la séance
                 </button>
@@ -506,7 +496,6 @@
         $("startBtn").disabled = sessionOpen || classes.length === 0;
         $("endBtn").disabled = !sessionOpen;
         $("classSelect").disabled = sessionOpen;
-        $("duration").disabled = sessionOpen;
         $("fullBtn").disabled = !sessionOpen;
     }
 
@@ -613,13 +602,16 @@
 
     function tick() {
         if (!session) return;
-        const remaining = Math.max(0, session.endsAt - Math.floor(Date.now() / 1000));
-        const m = String(Math.floor(remaining / 60)).padStart(2, "0");
-        const s = String(remaining % 60).padStart(2, "0");
+        // Time since the start (no countdown: the professor ends the session).
+        const nowS = Math.floor(Date.now() / 1000);
+        const remaining = Math.max(0, session.endsAt - nowS);
+        const elapsed = Math.max(0, nowS - (session.startsAt || nowS));
+        const m = String(Math.floor(elapsed / 60)).padStart(2, "0");
+        const s = String(elapsed % 60).padStart(2, "0");
         $("timer").textContent = m + ":" + s;
         updateStats();
         if (remaining <= 0) {
-            finishUi("La durée de la séance est écoulée.");
+            finishUi("Séance fermée automatiquement après 1 heure.");
             poll();
         }
     }
@@ -643,7 +635,6 @@
         sessionOpen = false;
         stopTimers();
         clearQr();
-        $("timer").textContent = "00:00";
         setMessage(message);
         setControls();
     }
@@ -654,10 +645,9 @@
         $("startBtn").disabled = true;
         try {
             const r = await App.api("POST", "/api/teacher/sessions", {
-                class_id: c.id,
-                duration_minutes: Number($("duration").value)
+                class_id: c.id
             });
-            session = { id: r.id, classId: c.id, endsAt: r.ends_at };
+            session = { id: r.id, classId: c.id, startsAt: r.starts_at, endsAt: r.ends_at };
             students = [];
             saveSession();
             beginUi();

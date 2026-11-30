@@ -64,8 +64,17 @@ sed -i '/^STUDENT_SIGNUP=/d' .env && echo 'STUDENT_SIGNUP=true' >> .env    # use
 sudo docker compose up -d
 ```
 
+## Fixed QR code (test period)
+By default the QR code changes every 25 seconds. To keep one code for the whole session:
+```bash
+cd ~/presence-project
+sed -i '/^QR_ROTATE=/d' .env && echo 'QR_ROTATE=false' >> .env    # use true to switch back
+sudo docker compose up -d
+```
+A photo of a fixed code works until the professor ends the session, so keep the room supervised.
+
 ## In the room (professor)
-1. Log in, choose the class and duration, **Démarrer la séance**, then **plein écran**.
+1. Log in, choose the class, **Démarrer la séance**, then **plein écran**. The session stays open until you press **Terminer** (or 1 hour at most).
 2. Students open their normal camera, point at the code, tap the link, pick their name, confirm.
 3. Compare the number present with the room. Yellow rows mean one phone checked in several students: verify, then **Retirer** if needed.
 4. Missing name: use **Ajouter et marquer présent**. Forgotten password or stolen name: **Réinitialiser l'accès** (then **Retirer** the wrong mark if there is one).

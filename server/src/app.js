@@ -8,7 +8,7 @@ import { addSignupRoutes } from './signup.js';
 import { createThrottle } from './throttle.js';
 import { nameKey } from './names.js';
 import { cleanName, publicLoginId, inClassByName, enrollByName, setStudentPassword, clearStudentPassword } from './students.js';
-import { makeToken, readTokenSessionId, verifyToken, WINDOW_SECONDS } from './qr.js';
+import { makeToken, readTokenSessionId, verifyToken, WINDOW_SECONDS, ROTATE } from './qr.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -352,21 +352,22 @@ export function createApp(db, {
 
   app.post('/api/teacher/sessions', teacher, wrap((req, res) => {
     const classId = Number(req.body?.class_id);
-    const minutes = Math.min(Math.max(Number(req.body?.duration_minutes) || 15, 1), 240);
+    // No timer: the professor ends the session. This is only a safety net for a forgotten one.
+    const limit = Math.max(60, Number(process.env.SESSION_MAX_SECONDS) || 3600);
     const c = db.prepare('SELECT id FROM classes WHERE id = ? AND teacher_id = ?').get(classId, req.user.id);
     if (!c) return res.status(404).json({ error: 'class_not_found' });
     const t = now();
     const r = db.prepare(
       'INSERT INTO sessions (class_id, created_by, starts_at, ends_at, secret) VALUES (?,?,?,?,?)'
-    ).run(classId, req.user.id, t, t + minutes * 60, crypto.randomBytes(32).toString('hex'));
-    res.status(201).json({ id: Number(r.lastInsertRowid), starts_at: t, ends_at: t + minutes * 60 });
+    ).run(classId, req.user.id, t, t + limit, crypto.randomBytes(32).toString('hex'));
+    res.status(201).json({ id: Number(r.lastInsertRowid), starts_at: t, ends_at: t + limit });
   }));
 
   // The page calls this every few seconds; the token inside it changes every WINDOW seconds.
   app.get('/api/teacher/sessions/:id/qr', teacher, (req, res) => {
     const s = ownedSession(req, res); if (!s) return;
     if (!isOpen(s)) return res.status(409).json({ error: 'session_closed' });
-    res.json({ token: makeToken(s), refresh_in: WINDOW_SECONDS - (now() % WINDOW_SECONDS), ends_at: s.ends_at });
+    res.json({ token: makeToken(s), refresh_in: ROTATE ? WINDOW_SECONDS - (now() % WINDOW_SECONDS) : 60, ends_at: s.ends_at });
   });
 
   app.get('/api/teacher/sessions/:id/attendance', teacher, (req, res) => {

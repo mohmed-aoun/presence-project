@@ -6,6 +6,9 @@
 import crypto from 'node:crypto';
 
 export const WINDOW_SECONDS = Number(process.env.QR_WINDOW_SECONDS || 25);
+// QR_ROTATE=false keeps ONE code for the whole session (test period). A photo of it then works
+// until the professor ends the session, so only use it when the room is supervised.
+export const ROTATE = !['false', '0', 'no'].includes(String(process.env.QR_ROTATE ?? 'true').toLowerCase());
 const GRACE_WINDOWS = 1; // also accept the previous slot, so a slow scan right at the switch still works
 
 const b64 = (buf) => Buffer.from(buf).toString('base64url');
@@ -15,7 +18,7 @@ function sign(secret, payload) {
 }
 
 export function makeToken(session, nowSec = Math.floor(Date.now() / 1000)) {
-  const slot = Math.floor(nowSec / WINDOW_SECONDS);
+  const slot = ROTATE ? Math.floor(nowSec / WINDOW_SECONDS) : 0;
   const payload = b64(JSON.stringify({ s: session.id, w: slot }));
   return `${payload}.${sign(session.secret, payload)}`;
 }
@@ -42,6 +45,7 @@ export function verifyToken(token, session, nowSec = Math.floor(Date.now() / 100
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
     const { s, w } = JSON.parse(Buffer.from(payload, 'base64url').toString());
     if (s !== session.id) return false;
+    if (!ROTATE) return w === 0; // fixed code: the signature already proves it belongs to this session
     const current = Math.floor(nowSec / WINDOW_SECONDS);
     return w <= current && current - w <= GRACE_WINDOWS;
   } catch {
