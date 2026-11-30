@@ -467,11 +467,19 @@ export function createApp(db, {
       if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
       return `"${t.replace(/"/g, '""')}"`;
     };
-    const header = ['Matricule', 'Nom', ...sessions.map((s) => new Date(s.starts_at * 1000).toLocaleString('sv-SE', { timeZone: 'Africa/Algiers' }).slice(0, 16)), 'Total'];
+    // One column per session, titled with its date (YYYY-MM-DD). Two sessions on the same day: "(2)", "(3)"...
+    const seen = new Map();
+    const dates = sessions.map((s) => {
+      const d = new Date(s.starts_at * 1000).toLocaleDateString('sv-SE', { timeZone: 'Africa/Algiers' });
+      const n = (seen.get(d) || 0) + 1;
+      seen.set(d, n);
+      return n === 1 ? d : `${d} (${n})`;
+    });
+    const header = ['Matricule', 'Nom', ...dates, 'Total'];
     const lines = [header.map(cell).join(',')];
     for (const st of students) {
-      const marks = sessions.map((s) => (att.has(`${s.id}-${st.id}`) ? 'P' : 'A'));
-      lines.push([publicLoginId(st.login_id), st.full_name, ...marks, marks.filter((m) => m === 'P').length].map(cell).join(','));
+      const marks = sessions.map((s) => (att.has(`${s.id}-${st.id}`) ? 'Présent' : 'Absent'));
+      lines.push([publicLoginId(st.login_id), st.full_name, ...marks, marks.filter((m) => m === 'Présent').length].map(cell).join(','));
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="attendance-class-${classId}.csv"`);

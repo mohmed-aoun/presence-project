@@ -172,6 +172,9 @@ test('CSV export has BOM, header, and neutralises formula-looking names', async 
   assert.deepEqual([...r.raw.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // UTF-8 BOM so Excel reads Arabic/accents
   assert.ok(r.body.startsWith('"Matricule"'));
   assert.ok(r.body.includes(`"'=cmd()"`));
+  const header = r.body.split('\r\n')[0].split(',');
+  assert.ok(header.slice(2, -1).every((h) => /^"\d{4}-\d{2}-\d{2}( \(\d+\))?"$/.test(h)), header.join()); // dates, no times
+  assert.ok(/"Présent"|"Absent"/.test(r.body) && !/"[PA]"/.test(r.body));
 });
 
 test('admin: create teacher, assign, paste a class list', async () => {
